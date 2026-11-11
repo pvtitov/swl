@@ -86,10 +86,13 @@ class AwlViewModel(
             val result = interactor.login()
             val user = (result as? Status.Success)?.result
             if (user != null) {
+                logger.debug(TAG, "logged in successfully, user = $user")
                 _profileFlow.value = Profile(
                     // TODO get user avator url
                     avatarUrl = null
                 )
+            } else {
+                logger.debug(TAG, "log in failed, result = $result")
             }
             _isLoadingFlow.value = false
         }
