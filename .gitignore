@@ -16,3 +16,7 @@ gradle.properties
 # codestyle and inspection
 !.idea/codeStyles/
 !.idea/inspectionProfiles/
+
+# agent loop
+.agent-logs/
+.agent-stop

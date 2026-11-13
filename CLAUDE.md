@@ -59,3 +59,9 @@ UI (Compose)  →  AwlViewModel  →  Interactor  →  Local/RemoteRepository (d
 
 - `private/` (gitignored) holds release signing artifacts, built `.aab`/`.apk` files, and internal planning/privacy-policy notes. Never stage anything from it.
 - An earlier, abandoned rewrite of the sharing layer (`protocol/`: `ShareProtocol`, `SharingManager`, `SigningManager`, …) was deleted; commit `a79c874` ("protocol in progress. might not compile") has the last copy.
+
+## Autonomous backlog loop
+
+- `BACKLOG.md` holds the task queue. `backlog/<ID>.md` is each task's artefact (triage, plan, DoD, verification, blocker).
+- `/backlog-task` (`.claude/skills/backlog-task/SKILL.md`) runs one task through triage → plan → DoD → implement → verify & commit, and ends with a `LOOP_RESULT:` line.
+- `scripts/agent-loop.sh [N]` runs up to N tasks, each in a fresh headless session, on a non-main branch with a clean tree. `touch .agent-stop` stops it between tasks. Logs go to `.agent-logs/`.
