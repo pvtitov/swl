@@ -35,7 +35,8 @@ fi
 
 TIMEOUT_CMD=()
 if command -v timeout >/dev/null; then TIMEOUT_CMD=(timeout "$TASK_TIMEOUT")
-elif command -v gtimeout >/dev/null; then TIMEOUT_CMD=(gtimeout "$TASK_TIMEOUT"); fi
+elif command -v gtimeout >/dev/null; then TIMEOUT_CMD=(gtimeout "$TASK_TIMEOUT")
+else echo "agent-loop: warning: no timeout/gtimeout found (brew install coreutils); AGENT_TASK_TIMEOUT is ignored" >&2; fi
 
 MODEL_ARGS=()
 [[ -n "${AGENT_MODEL:-}" ]] && MODEL_ARGS=(--model "$AGENT_MODEL")
@@ -49,11 +50,12 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   echo "agent-loop: iteration $i/$MAX_ITER on '$branch' (log: $log)"
 
   set +e
-  "${TIMEOUT_CMD[@]}" claude -p "/backlog-task" \
+  # ${arr[@]+"${arr[@]}"}: macOS bash 3.2 treats expanding an empty array as unbound under `set -u`.
+  ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} claude -p "/backlog-task" \
       --permission-mode "$MODE" \
       --max-turns "$MAX_TURNS" \
       --disallowedTools "Edit(./.claude/**)" "Write(./.claude/**)" "Edit(./scripts/agent-loop.sh)" "Write(./scripts/agent-loop.sh)" \
-      "${MODEL_ARGS[@]}" 2>&1 | tee "$log"
+      ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} 2>&1 | tee "$log"
   rc=${PIPESTATUS[0]}
   set -e
 
