@@ -21,7 +21,7 @@ once per task in a fresh session). The protocol is in
 ---
 
 ### T-001: Provide a build environment for the agent (JDK 17+ and Android SDK)
-- Status: todo
+- Status: done
 - Assignee: human
 - Depends on: -
 

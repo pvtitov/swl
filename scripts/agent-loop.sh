@@ -54,7 +54,7 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} claude -p "/backlog-task" \
       --permission-mode "$MODE" \
       --max-turns "$MAX_TURNS" \
-      --disallowedTools "Edit(./.claude/**)" "Write(./.claude/**)" "Edit(./scripts/agent-loop.sh)" "Write(./scripts/agent-loop.sh)" \
+      --disallowedTools "Edit(./.claude/**)" "Edit(./scripts/agent-loop.sh)" \
       ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} 2>&1 | tee "$log"
   rc=${PIPESTATUS[0]}
   set -e
