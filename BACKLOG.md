@@ -63,9 +63,10 @@ Done when `./gradlew :app:testDebugUnitTest assembleDebug` exits 0 in the
 environment where the loop runs.
 
 ### T-002: Move dependency declarations to a Gradle version catalog
-- Status: todo
+- Status: blocked
 - Assignee: agent
 - Depends on: T-001
+- Blocker: [backlog/T-002.md](backlog/T-002.md)
 
 Today, plugin and library coordinates are hardcoded in `build.gradle` and
 `app/build.gradle`. Create `gradle/libs.versions.toml` and declare every
