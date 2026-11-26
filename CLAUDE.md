@@ -14,12 +14,14 @@ Gradle with Groovy DSL (no version catalog). AGP 8.12.3, Kotlin 2.2.21, compileS
 ./gradlew assembleDebug                                   # build the app
 ./gradlew :app:testDebugUnitTest                          # JVM unit tests
 ./gradlew test --tests "*.AwlViewModelTests"              # single test class
-./gradlew test --tests "*.AwlViewModelTests.login"        # single test method
+./gradlew test --tests "*.AwlViewModelTests.WHEN login*"  # single test method (names are backticked sentences; use a wildcard)
 ./gradlew connectedAndroidTest                            # instrumented tests (device/emulator needed)
 ./gradlew lint
 ```
 
 No ktlint/detekt/editorconfig and no CI (`.github/workflows` doesn't exist), so nothing gates merges.
+
+`gradle.properties` is gitignored and has never been committed, but the build needs it (`android.useAndroidX=true`, otherwise `checkDebugAarMetadata` fails). A fresh clone or `git worktree add` won't have it, so copy it from the main checkout (`../wishlist/gradle.properties`).
 
 ### Required `local.properties` keys
 
@@ -45,13 +47,13 @@ UI (Compose)  →  AwlViewModel  →  Interactor  →  Local/RemoteRepository (d
 - **`domain/`**: `model` (`Wish`, `User`, and `Status<T>` = `Success(result)` | `Failure(error)`), `repository` interfaces, and `interactor/InteractorDefault`. That interactor holds the business rules: reads go to the local cache first and fall back to remote (writing the result back to the cache); add/edit/delete wish rewrite the whole list in the local repository; friends are local only.
 - **`data/`**: `model` holds the `@Serializable` DTOs, `mapper/MapperUtils` handles `toData()`/`toDomain()`, and `repository` holds the implementations. Every repository method is wrapped in `runCatchingCancellable` (`data/repository/Utils.kt`), which converts exceptions to `Status.Failure` and rethrows `CancellationException`. `datasource/LocalDataSourceImpl` is **purely in-memory** (atomics plus a `ConcurrentHashMap`), so nothing survives process death. `RemoteDataSourceDefault` wraps `GoogleDriveRepository`. A user's identity is their Drive share token: domain `User.id` maps 1:1 to `UserDto.shareToken`, and friends' wish lists are cached and downloaded by that token.
 - **Current sync gap**: `RemoteRepository.upload()` exists, but nothing calls it. Wish edits only update the local in-memory cache and never reach Drive. Keep this in mind before assuming changes persist.
-- **`ui/viewmodel/AwlViewModel`**: the single ViewModel for every screen. Its constructor takes `(dispatcherIo, interactor)`, and production code builds it through `AwlViewModel.Factory` from `DI.interactor`. It exposes `StateFlow`s (`isAuthorizedFlow`, `isLoadingFlow`, `myWishListFlow`, `friendListFlow`, `wishListByFriendFlow`) plus fire-and-forget action methods that launch on `viewModelScope` and then reload data. It maps domain `Wish` to the UI `ui/model/Wish` (the domain type is aliased as `DomainWish`).
+- **`ui/viewmodel/AwlViewModel`**: the single ViewModel for every screen. Its constructor takes `(interactor, dispatcherIo = Dispatchers.IO)`, and production code builds it through `AwlViewModel.Factory` from `DI.interactor`. It exposes `StateFlow`s (`isAuthorizedFlow`, `isLoadingFlow`, `myWishListFlow`, `friendListFlow`, `wishListByFriendFlow`) plus fire-and-forget action methods that launch on `viewModelScope` and then reload data. It maps domain `Wish` to the UI `ui/model/Wish` (the domain type is aliased as `DomainWish`).
 - **Navigation** (`ui/composable/common/NavigationComposable`): no navigation library. `Screen` is a sealed `@Parcelize` interface. Screens that show list items carry **indices** into the ViewModel's lists (`MyWish(wishIndex)`, `Wishes(friendIndex)`, `Wish(friendIndex, wishIndex)`), not the items themselves. The current screen and a custom back stack are held in `rememberSaveable` state, and a `Navigation` object (`open`/`back`) is built by `createNavigation`. The back stack only keeps `MyWishes`/`Friends`/`Wishes` and is cleared when you open a screen from anywhere else. Whether you are on `Login` or `MyWishes` follows `isAuthorizedFlow`.
 - **`ui/composable/{common,element,item,screen}`**: shared scaffolding, small reusable pieces, list rows, and full screens.
 
 ## Tests
 
-- `app/src/test/.../ui/viewmodel/AwlViewModelTests.kt` builds the real `InteractorDefault` and repositories on top of in-file `LocalDataSourceFake`/`RemoteDataSourceFake` and runs `AwlViewModel` under `runTest` with a `StandardTestDispatcher`. To add tests, follow the same pattern and fake at the data-source level. It currently has a single `login` test.
+- `app/src/test/.../ui/viewmodel/AwlViewModelTests.kt` builds the real `InteractorDefault` and repositories on top of in-file `LocalDataSourceFake`/`RemoteDataSourceFake` and runs `AwlViewModel` under `runTest` with a `StandardTestDispatcher`. Each test calls `prepareViewModel(dispatcher, InitData(...))`, which seeds the fakes (`myWishListLocal`/`myWishListRemote`) and logs in first unless `shouldLogin = false`. It covers four flows: login, logout, loading my wish list from remote, and adding a wish. To add tests, follow the same pattern and fake at the data-source level.
 - Mockito, mockito-kotlin and MockK are on the test classpath but unused.
 - `androidTest` only holds the stock `ExampleInstrumentedTest`.
 
