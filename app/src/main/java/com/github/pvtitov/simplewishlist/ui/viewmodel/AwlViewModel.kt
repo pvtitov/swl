@@ -15,7 +15,6 @@ import com.github.pvtitov.simplewishlist.utils.DI
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -124,67 +123,9 @@ class AwlViewModel(
         }
     }
 
-    private suspend fun loadAllData() {
-        logger.debug(TAG, "loadAllData()")
-        coroutineScope {
-            val myWishList = (interactor.getMyWishList() as? Status.Success)?.result
-
-            val myWishListJob = launch {
-                val wishList = myWishList?.map { w ->
-                    Wish(
-                        title = w.title,
-                        description = w.description,
-                        link = w.url,
-                        imageLink = w.imageUrl
-                    )
-                } ?: emptyList()
-                _myWishListFlow.value = wishList
-            }
-
-            val myFriendList = (interactor.getMyFriendList() as? Status.Success)?.result
-
-            val myFriendListJob = launch {
-                val friendList = myFriendList
-                    ?.map { user ->
-                        Friend(
-                            name = user.name ?: "",
-                            login = "",
-                            wishesCount = -1,
-                            imageLink = null
-                        )
-                    } ?: emptyList()
-                _friendListFlow.value = friendList
-            }
-
-            val wishListsOfFriendsJobs = myFriendList?.mapIndexed { index, user ->
-                launch {
-                    val wishList = (interactor.getWishList(user) as Status.Success).result
-                    val wishListUi = wishList.map { w ->
-                        Wish(
-                            title = w.title,
-                            description = w.description,
-                            link = w.url,
-                            imageLink = w.imageUrl
-                        )
-                    }
-                    val updatedWishLists = _wishListByFriendFlow.value.toMutableList()
-                        .apply { add(index, wishListUi) }
-                        .toList()
-
-                    _wishListByFriendFlow.value = updatedWishLists
-                }
-            }
-
-            buildList {
-                add(myWishListJob)
-                add(myFriendListJob)
-                wishListsOfFriendsJobs?.forEach(::add)
-            }.joinAll()
-        }
-    }
-
     fun addWish(wish: Wish) {
         logger.debug(TAG, "addWish(), wish = $wish")
+        _isLoadingFlow.value = true
         viewModelScope.launch(defaultContext) {
             interactor.addWish(
                 DomainWish(
@@ -194,7 +135,7 @@ class AwlViewModel(
                     url = wish.link,
                 )
             )
-            loadAllData()
+            _isLoadingFlow.value = false
         }
     }
 
@@ -202,7 +143,6 @@ class AwlViewModel(
         logger.debug(TAG, "saveFriend(), name = $name, login = $login")
         viewModelScope.launch(defaultContext) {
             interactor.addFriend(User(id = "", name = name ?: login))
-            loadAllData()
         }
     }
 
@@ -227,7 +167,6 @@ class AwlViewModel(
                     )
                 }
             )
-            loadAllData()
         }
     }
 
@@ -244,7 +183,6 @@ class AwlViewModel(
                     )
                 }
             )
-            loadAllData()
         }
     }
 

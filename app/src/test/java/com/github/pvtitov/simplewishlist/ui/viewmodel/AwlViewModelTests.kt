@@ -114,6 +114,44 @@ class AwlViewModelTests {
             assertEquals(listOf(Wish("wish", null, null, null)), viewModel.myWishListFlow.value)
         }
 
+    @Test
+    fun `GIVEN no local and one remote my wish WHEN add wish THEN wish added`() =
+        runTest {
+            prepareViewModel(
+                StandardTestDispatcher(testScheduler),
+                InitData(
+                    myWishListRemote = WishListDto(
+                        listOf(
+                            WishDto("wish")
+                        )
+                    )
+                )
+            )
+
+            assertFalse(viewModel.isLoadingFlow.value)
+            assertTrue(viewModel.isAuthorizedFlow.value)
+            assertEquals(emptyList(), viewModel.myWishListFlow.value)
+
+            viewModel.addWish(
+                Wish("wish_2", null, null, null)
+            )
+            assertTrue(viewModel.isLoadingFlow.value)
+            viewModel.isLoadingFlow
+                .first { isLoading -> !isLoading }
+            viewModel.loadMyWishList()
+            assertTrue(viewModel.isLoadingFlow.value)
+            viewModel.isLoadingFlow
+                .first { isLoading -> !isLoading }
+
+            assertEquals(
+                listOf(
+                    Wish("wish", null, null, null),
+                    Wish("wish_2", null, null, null),
+                ),
+                viewModel.myWishListFlow.value
+            )
+        }
+
     private class InitData(
         val shouldLogin: Boolean = true,
         val myWishListLocal: WishListDto? = null,
