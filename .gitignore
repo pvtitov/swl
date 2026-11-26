@@ -11,7 +11,6 @@ private/
 *.properties
 !gradle.properties
 !gradle-wrapper.properties
-gradle.properties
 
 # codestyle and inspection
 !.idea/codeStyles/
