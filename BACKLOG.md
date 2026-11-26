@@ -63,10 +63,9 @@ Done when `./gradlew :app:testDebugUnitTest assembleDebug` exits 0 in the
 environment where the loop runs.
 
 ### T-002: Move dependency declarations to a Gradle version catalog
-- Status: blocked
+- Status: todo
 - Assignee: agent
 - Depends on: T-001
-- Blocker: [backlog/T-002.md](backlog/T-002.md)
 
 Today, plugin and library coordinates are hardcoded in `build.gradle` and
 `app/build.gradle`. Create `gradle/libs.versions.toml` and declare every
@@ -76,9 +75,12 @@ is a pure refactor: **resolved versions must not change**.
 Acceptance:
 - `app/build.gradle` and `build.gradle` contain no `group:artifact:version`
   string literals. Check with grep for `'[a-z0-9.\-]+:[a-zA-Z0-9.\-]+:[0-9]`.
-- `./gradlew :app:dependencies --configuration debugRuntimeClasspath` output is
-  identical before and after the change. Save the "before" output to
-  `backlog/T-002-deps-before.txt` and diff against it.
+- `./gradlew :app:dependencies --configuration debugRuntimeClasspath` resolves
+  the same modules and versions before and after the change. Save the "before"
+  output to `backlog/T-002-deps-before.txt`. Strip the tree glyphs, sort both
+  outputs, and check that the diff is empty
+  (`sed 's/^[ |+\\-]*//' FILE | sort`). The order of BOM constraint `(c)`
+  lines can change, because catalog accessors add dependencies lazily.
 - Global gate passes.
 
 ### T-003: Make dependency versioning consistent
