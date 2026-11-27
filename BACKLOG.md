@@ -107,11 +107,31 @@ version literal appears in `[libraries]`/`[plugins]` except through
 alignment, and that difference is documented in the artefact. Global gate
 passes.
 
-### T-004: Migrate navigation to Jetpack Navigation 3
-- Status: blocked
+### T-005: Bump the Compose BOM to a release with Compose 1.11.x
+- Status: todo
 - Assignee: agent
 - Depends on: T-003
-- Blocker: [backlog/T-004.md](backlog/T-004.md)
+
+Proposed by the agent while working on T-004 (see `backlog/T-004.md`, *Blocker*). The latest
+stable Navigation 3 (`1.2.2`) needs Compose `ui`/`runtime` ≥ 1.11 through
+`navigationevent-compose`, so it resolves them above today's Compose BOM `2025.11.00`
+(Compose 1.9.4). Bump `composeBom` in `gradle/libs.versions.toml` to the latest stable BOM
+whose Compose UI/runtime is ≥ 1.11.2, so all Compose artifacts stay aligned. Change no other
+versions.
+
+Approved by the human on 2026-11-27 (option 3 in `backlog/T-004.md`). If the new BOM
+transitively raises `androidx.lifecycle`, `androidx.activity` or `androidx.savedstate`, that
+is approved too: raise the catalog's `lifecycle`/`activityCompose` versions to what actually
+resolves, so the catalog matches the classpath, and document it in the artefact.
+
+Acceptance: `debugRuntimeClasspath` resolves every `androidx.compose.*` artifact to a stable
+(non-alpha/beta/rc) version from the new BOM, the resolved-version diff is documented in the
+artefact, and the global gate passes.
+
+### T-004: Migrate navigation to Jetpack Navigation 3
+- Status: todo
+- Assignee: agent
+- Depends on: T-005
 
 Replace the hand-written navigation in
 `ui/composable/common/NavigationComposable.kt` (a `rememberSaveable` current
@@ -136,19 +156,3 @@ Acceptance:
 - the back-stack rules above are covered by a JVM unit test of the extracted
   back-stack logic, and the test passes;
 - global gate passes.
-
-### T-005: Bump the Compose BOM to a release with Compose 1.11.x
-- Status: proposed
-- Assignee: agent
-- Depends on: T-003
-
-Proposed by the agent while working on T-004 (see `backlog/T-004.md`, *Blocker*). The latest
-stable Navigation 3 (`1.2.2`) needs Compose `ui`/`runtime` ≥ 1.11 through
-`navigationevent-compose`, so it resolves them above today's Compose BOM `2025.11.00`
-(Compose 1.9.4). Bump `composeBom` in `gradle/libs.versions.toml` to the latest stable BOM
-whose Compose UI/runtime is ≥ 1.11.2, so all Compose artifacts stay aligned. Change no other
-versions.
-
-Acceptance: `debugRuntimeClasspath` resolves every `androidx.compose.*` artifact to a stable
-(non-alpha/beta/rc) version from the new BOM, the resolved-version diff is documented in the
-artefact, and the global gate passes.
