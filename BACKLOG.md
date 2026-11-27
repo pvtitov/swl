@@ -63,7 +63,7 @@ Done when `./gradlew :app:testDebugUnitTest assembleDebug` exits 0 in the
 environment where the loop runs.
 
 ### T-002: Move dependency declarations to a Gradle version catalog
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: T-001
 
