@@ -19,9 +19,9 @@ Gradle with Groovy DSL (no version catalog). AGP 8.12.3, Kotlin 2.2.21, compileS
 ./gradlew lint
 ```
 
-No ktlint/detekt/editorconfig and no CI (`.github/workflows` doesn't exist), so nothing gates merges.
+No ktlint/detekt/editorconfig. CI (`.github/workflows/ci.yml`) runs the gate `./gradlew :app:testDebugUnitTest assembleDebug lint` on pull requests and pushes to `master`, with dummy `local.properties` keys. To make it gate merges, require the `gate` check in GitHub branch protection.
 
-`gradle.properties` is gitignored and has never been committed, but the build needs it (`android.useAndroidX=true`, otherwise `checkDebugAarMetadata` fails). A fresh clone or `git worktree add` won't have it, so copy it from the main checkout (`../wishlist/gradle.properties`).
+`gradle.properties` is committed (`.gitignore` re-includes it after `*.properties`). The build needs it: without `android.useAndroidX=true`, `checkDebugAarMetadata` fails.
 
 ### Required `local.properties` keys
 
@@ -65,5 +65,7 @@ UI (Compose)  →  AwlViewModel  →  Interactor  →  Local/RemoteRepository (d
 ## Autonomous backlog loop
 
 - `BACKLOG.md` holds the task queue. `backlog/<ID>.md` is each task's artefact (triage, plan, DoD, verification, blocker).
-- `/backlog-task` (`.claude/skills/backlog-task/SKILL.md`) runs one task through triage → plan → DoD → implement → verify & commit, and ends with a `LOOP_RESULT:` line.
-- `scripts/agent-loop.sh [N]` runs up to N tasks, each in a fresh headless session, on a non-main branch with a clean tree. `touch .agent-stop` stops it between tasks. Logs go to `.agent-logs/`.
+- `/backlog-task` (`.claude/skills/backlog-task/SKILL.md`) runs one task through triage → plan → DoD → implement → verify & commit, and returns a typed result (`scripts/agent/result-schema.json`; interactively, a `LOOP_RESULT:` line).
+- `scripts/agent-loop.sh [N]` runs up to N tasks, each in a fresh headless session, on a non-main branch with a clean tree. `touch .agent-stop` stops it between tasks. Logs go to `.agent-logs/` (stream-json transcripts, so a session can be inspected or `claude --resume`d).
+- The loop doesn't trust the agent's result. It runs the agent with generated settings (`scripts/agent-loop.sh settings` prints them): Bash in the Claude Code sandbox with a Google/Maven/Gradle network allowlist, no writes to `.claude/`, `scripts/`, `.github/`, `private/`, a separate `GRADLE_USER_HOME` (`~/.gradle-agent`), a per-task `--max-budget-usd`, and the `scripts/agent/guard-bash.sh` PreToolUse hook. After each task it checks: no other refs moved, the tree is clean, a commit exists, the `BACKLOG.md` status matches the result, only `Status`/`Blocker` lines were removed from `BACKLOG.md`, `BLOCKED` commits touch only backlog files, and no tests were deleted or `@Ignore`d. It then re-runs the gate and has a read-only reviewer session (`scripts/agent/review-prompt.md`) approve the diff. Any failure stops the loop and keeps the commit for a human.
+- The loop runs a baseline gate before the first task. It refuses to start on a red build.

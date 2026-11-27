@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # local.properties is gitignored. Builds and unit tests only need the keys
+      # to exist; values are interpolated raw, so they carry their own quotes.
+      - name: Write dummy local.properties
+        run: |
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo 'GOOGLE_WEB_CLIENT_ID="ci-dummy.apps.googleusercontent.com"'
+            echo 'GOOGLE_API_KEY="ci-dummy"'
+          } > local.properties
+
+      # Same gate as scripts/agent-loop.sh and the backlog-task skill.
+      - run: ./gradlew :app:testDebugUnitTest assembleDebug lint
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: app/build/reports/

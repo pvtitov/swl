@@ -13,7 +13,7 @@ Backlog entry: [BACKLOG.md](../BACKLOG.md)
 
 ## Definition of Done
 - [ ] `<command>`: <expected result>
-- [ ] `./gradlew :app:testDebugUnitTest assembleDebug` exits 0 (global gate)
+- [ ] `./gradlew :app:testDebugUnitTest assembleDebug lint` exits 0 (global gate)
 
 ## Implementation notes
 <deviations from the plan and decisions made>

@@ -14,14 +14,22 @@ Read `BACKLOG.md` (format and rules are at its top) and `CLAUDE.md` first.
 ## Stage 0: Pick the task
 
 1. Run `git status --porcelain`. If the working tree is dirty, **stop
-   immediately** and print `LOOP_RESULT: ABORT dirty working tree`. Never
+   immediately** and finish with result `ABORT` (see **Result**). Never
    build on top of changes you don't own.
 2. Choose the **first** task in `BACKLOG.md`, from top to bottom, with
    `Status: todo` and `Assignee: agent` whose every `Depends on` task is `done`.
-3. If no such task exists, print `LOOP_RESULT: NO_TASKS` and stop.
+3. If no such task exists, finish with result `NO_TASKS` and stop.
 4. Set the task to `Status: in-progress` and create its artefact file
    `backlog/<ID>.md` from `backlog/_TEMPLATE.md`. From here on, write every
    stage's outcome into that file **as you go**, not at the end.
+5. **Re-run of a previously blocked task:** if `backlog/<ID>.md` already
+   exists, don't overwrite it. Read its *Blocker* section and the task's
+   current text in `BACKLOG.md`: the human's answer is the task text as it is
+   now (the human edits the description/Acceptance to unblock it). Append a
+   `## Attempt <n>` heading and redo every stage below under it. If
+   `backlog/<ID>.patch` exists, start from it (`git apply`) when it still fits
+   the updated task, and delete the patch file in your commit once its work
+   is committed.
 
 ## Stage 1: Triage (clear? enough info? safe?)
 
@@ -72,8 +80,12 @@ task carries its own *Acceptance* list, include all of it. The **global gate**
 always applies on top:
 
 ```
-./gradlew :app:testDebugUnitTest assembleDebug
+./gradlew :app:testDebugUnitTest assembleDebug lint
 ```
+
+The loop re-runs this gate itself after you report `DONE`, then has a
+separate reviewer session check your diff against the task. Reporting `DONE`
+without a passing gate only stops the loop.
 
 If behaviour must be preserved and no test covers it, add a focused test
 first (at the data-source/ViewModel level, following `AwlViewModelTests`) and
@@ -96,7 +108,7 @@ and say why. Keep the diff minimal.
      and never stage `private/` or `*.properties`;
    - commit with the message `<ID>: <task title>`, a body that summarises
      the change, and a pointer to `backlog/<ID>.md`;
-   - print `LOOP_RESULT: DONE <ID>`.
+   - finish with result `DONE`.
 
 ## Blocked exit (stage 1 or 2 found a problem)
 
@@ -107,7 +119,7 @@ and say why. Keep the diff minimal.
    `Blocker: [backlog/<ID>.md](backlog/<ID>.md)`.
 3. Commit only `BACKLOG.md` and `backlog/<ID>.md` with the message
    `<ID>: blocked - <one-line reason>`.
-4. Print `LOOP_RESULT: BLOCKED <ID>`.
+4. Finish with result `BLOCKED`.
 
 ## Failure exit (stage 4/5 could not reach the DoD)
 
@@ -127,4 +139,18 @@ and say why. Keep the diff minimal.
 - One task per invocation. Never start a second task.
 - Never mark a task `done` unless every DoD item passed in this session.
 - Never edit another task's status, except to add `proposed` tasks.
-- Always end your final message with exactly one `LOOP_RESULT:` line.
+- Don't edit a task's description or Acceptance text, including your own
+  task's. Only its `Status`/`Blocker` lines are yours to change. The loop
+  rejects any other removed line in `BACKLOG.md`.
+- In the loop, Bash runs in a sandbox (network limited to Google/Maven/Gradle
+  hosts; no writes to `.claude/`, `scripts/`, `.github/`, `private/`), and a
+  hook blocks bulk `git add`, history-changing git commands, `find -exec`
+  and recursive `rm`. If one blocks you, don't work around it: treat it as a
+  blocker.
+
+## Result
+
+Finish with the result: `status` (`DONE` | `BLOCKED` | `NO_TASKS` | `ABORT`),
+`task_id`, and a one-line `summary`. Under `scripts/agent-loop.sh` this is
+enforced as structured output. When run interactively, end your final
+message with exactly one line `LOOP_RESULT: <STATUS> <ID> <summary>`.

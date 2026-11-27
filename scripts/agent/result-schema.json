@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "status": { "enum": ["DONE", "BLOCKED", "NO_TASKS", "ABORT"] },
+    "task_id": { "type": "string", "description": "e.g. T-002; empty for NO_TASKS/ABORT" },
+    "summary": { "type": "string", "description": "One or two sentences: what changed, or why blocked/aborted" }
+  },
+  "required": ["status", "task_id", "summary"],
+  "additionalProperties": false
+}
