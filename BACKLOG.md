@@ -172,3 +172,221 @@ this is more than a version bump and needs human approval.
 
 Acceptance: `debugRuntimeClasspath` resolves Compose from the latest stable BOM, targetSdk is
 unchanged unless approved separately, and the global gate passes.
+
+### T-007: Make adding a friend work
+- Status: todo
+- Assignee: agent
+- Depends on: -
+
+Found during the T-004 device smoke test (2026-11-27). Adding a friend has never worked.
+Two bugs:
+- `AwlViewModel.saveFriend(name, login)` builds `User(id = "", name = name ?: login)`, so the
+  share token (`login`) is thrown away. A friend's identity is their share token
+  (`User.id` ↔ `UserDto.shareToken`).
+- `LocalDataSourceImpl.addFriend` runs `friendList.getAndUpdate { dto -> dto?.copy(...) }`,
+  which does nothing while the friend list is still `null` (always true before the first add).
+
+Also check that the Friends screen shows the new friend right after Save, without a manual
+reload.
+
+Acceptance:
+- a new test in `AwlViewModelTests` (fakes at data-source level, like the existing tests)
+  adds a friend and asserts `friendListFlow` contains it with `id` equal to the entered
+  token. It fails before the fix and passes after;
+- a JVM test shows `LocalDataSourceImpl.addFriend` works when no friend list exists yet;
+- global gate passes.
+
+### T-008: Keep the current screen when the activity is recreated
+- Status: todo
+- Assignee: agent
+- Depends on: -
+
+Found during the T-004 device smoke test. On any activity recreation (configuration change
+such as dark mode, and later rotation), the app jumps back to `MyWishes`, even though the
+Navigation 3 back stack is restored. Cause: `LaunchedEffect(isAuthorized)` in
+`NavigationComposable` runs again on recreation and calls `open(MyWishes)` or `open(Login)`
+unconditionally.
+
+Change it so auth state only redirects when it disagrees with the current screen: authorized
+on `Login` → open `MyWishes`; not authorized on any other screen → open `Login`; otherwise
+leave the back stack alone. Put the rule in testable code (for example in `ScreenBackStack`)
+rather than in the composable.
+
+Acceptance:
+- JVM tests cover the rule: authorized + `Login` → `MyWishes`; authorized + `MyWish(0)` with
+  `MyWishes` below it → unchanged; unauthorized + `MyWish(0)` → `Login`;
+- the back-stack tests from T-004 still pass;
+- global gate passes. If a device is available, show in the artefact that toggling dark
+  mode (`adb shell cmd uimode night yes`, then `no`) on `MyWish` keeps `MyWish`.
+
+### T-009: Fail the build when the Google keys are missing
+- Status: todo
+- Assignee: agent
+- Depends on: -
+
+Found during the T-004 device smoke test. A worktree had no `local.properties`. The build
+and the whole gate passed, but the APK crashed on launch with
+`NullPointerException: GOOGLE_WEB_CLIENT_ID must not be null` (`DI.kt:28`), because
+`app/build.gradle` turns a missing key into a `null` `buildConfigField`.
+
+Make `app/build.gradle` fail configuration with a clear message (which key, and that the
+value must include its own double quotes) when `GOOGLE_WEB_CLIENT_ID` or `GOOGLE_API_KEY`
+is missing from `local.properties`. Keep CI working: CI writes dummy quoted values, so it
+must still pass. Update the `local.properties` section of `CLAUDE.md` if the behaviour it
+describes changes.
+
+Acceptance:
+- with a key removed from a copy of `local.properties` (restore it afterwards; never commit
+  it), `./gradlew assembleDebug` fails with a message naming the key, as shown in the
+  artefact;
+- with both keys present, global gate passes.
+
+### T-010: Remove the unused kotlin-parcelize plugin
+- Status: todo
+- Assignee: agent
+- Depends on: -
+
+Since T-004, `Screen` is `@Serializable` (Navigation 3 needs that), and nothing uses
+`@Parcelize`/`Parcelable`. Remove `alias(libs.plugins.kotlin.parcelize)` from
+`app/build.gradle` and the `kotlin-parcelize` entry from `gradle/libs.versions.toml`.
+
+Acceptance: `grep -rn "arcelize" app gradle` finds nothing; global gate passes.
+
+### T-015: Upload wish edits to Google Drive
+- Status: todo
+- Assignee: agent
+- Depends on: -
+
+Known since before the backlog ("Current sync gap" in CLAUDE.md): `addWish`, `editWish` and
+`deleteWish` in `InteractorDefault` only rewrite the in-memory local cache.
+`RemoteRepository.upload(wishList)` (→ `RemoteDataSource.uploadMineWishList` →
+`GoogleDriveRepository.upload`) exists but nothing calls it. So every change is lost when the
+process dies, and friends never see it, because they download `wishlist_2.awl` from Drive.
+
+Make each successful add/edit/delete upload the resulting full wish list to Drive.
+Behaviour to implement (block if the code shows one of these can't hold):
+- the local change stays when the upload fails; the result reports the failure so the
+  ViewModel can show it (a simple error message is enough), and the next successful upload
+  carries all pending changes because it sends the full list;
+- uploads don't overlap or land out of order (for example, serialize them with a `Mutex`),
+  so the last change wins on Drive;
+- no attempt to merge edits from several devices: the latest upload wins. Record this as a
+  known limitation in the artefact.
+
+Update the "Current sync gap" paragraph in `CLAUDE.md` to describe the new behaviour.
+
+Acceptance:
+- `AwlViewModelTests` (or interactor tests with the same data-source fakes) show that after
+  add, edit and delete the remote fake holds the same list as the local one, and that a
+  failing remote upload keeps the local change and surfaces the error. These tests fail
+  before the change;
+- global gate passes. If a device is available, the artefact shows a wish added on the
+  device still present after `adb shell am kill` and signing in again.
+
+### T-011: Survive process death without logging the user out
+- Status: todo
+- Assignee: agent
+- Depends on: T-008, T-015
+
+Found during the T-004 device smoke test. When the system kills the app in the background
+and the user returns, the app shows `Login`. The back stack itself restores fine (no crash),
+but `LocalDataSourceImpl` is purely in memory, so `currentUser`, my wish list and the friend
+list are gone and `isAuthorizedFlow` is false.
+
+Triage first, then plan:
+- find out what the `noserver` SDK (`../noserver`, `com.github.pvtitov:noserver:2.0.0`)
+  offers for restoring a session without interactive sign-in (silent sign-in, a cached
+  account or token). If it offers nothing, block with options rather than adding an SDK
+  change here;
+- persist the local cache on the device so it survives process death: the signed-in user /
+  share token, my wish list, the friend list (it exists only locally today) and the cached
+  friends' wish lists. Propose the storage (DataStore or a file) in the plan. After a
+  restart, reads come from this local copy: **don't download from Drive again just because
+  the process was killed.** Remote download stays what it is today, a fallback when the
+  local copy has nothing (first sign-in);
+- logout clears the persisted data;
+- screens restored from the back stack carry indices into ViewModel lists
+  (`MyWish(wishIndex)`, `Wishes(friendIndex)`, `Wish(...)`). After process death those lists
+  may be empty or reloading, so a restored index must not crash or show the wrong item;
+  fall back to the parent tab if the index is out of range.
+
+Uploading wish edits to Drive is T-015, not this task. The persisted local list is the source
+of truth after a restart, including changes whose upload failed; the next upload from T-015
+carries them.
+
+Acceptance:
+- unit tests for the persistence and the index fallback, including one that simulates a
+  restart (a new data-source instance over the same storage) and shows my wish list and
+  friend list come back with **no** call to the remote fake;
+- global gate passes;
+- if a device is available, show in the artefact: add a wish, press Home, turn networking
+  off (`adb shell svc wifi disable; adb shell svc data disable`),
+  `adb shell am kill com.github.pvtitov.simplewishlist`, relaunch: still signed in and the
+  wish is listed. Turn networking back on afterwards.
+
+### T-012: Support rotation
+- Status: todo
+- Assignee: agent
+- Depends on: T-008
+
+`AndroidManifest.xml` locks `MainActivity` to `android:screenOrientation="portrait"`.
+Remove the lock and make every screen usable in landscape (content scrolls rather than being
+cut off, the FAB and bottom bar don't cover input fields, text entered in `NewWish`/`NewFriend`
+survives rotation). Navigation state across recreation is handled by T-008.
+
+Acceptance: lint passes without new orientation warnings; global gate passes. If a device is
+available, the artefact shows each screen in landscape (screenshots in `backlog/`) and that
+rotating on `NewWish` with text entered keeps the text and the screen.
+
+### T-013: Give the loop agent a safe, dedicated test device
+- Status: todo
+- Assignee: human
+- Depends on: -
+
+The sandbox already lets the agent reach `adb` (verified 2026-11-27: a sandboxed session read
+the emulator's boot ID), but nothing tells the agent a device exists, and the device the
+agent would use is a personal one. Through `adb shell` on the device the agent has unfiltered
+internet (bypassing the sandbox allowlist) and acts as whatever Google account is signed in.
+`.claude/` and `scripts/` are off-limits to the agent, so a human (or an interactive session)
+does this:
+1. Create a dedicated AVD for the loop and sign it in with a throwaway Google test account
+   only (added as a test user on the OAuth consent screen), never a personal account.
+2. Pin the agent to it: set `ANDROID_SERIAL` to that AVD's serial in the `env` of the
+   settings generated by `scripts/agent-loop.sh`.
+3. In `scripts/agent/guard-bash.sh`, deny `adb` subcommands the agent has no need for:
+   `forward`, `reverse`, and `push`/`install` of anything other than the build outputs
+   under `app/build/outputs/`. Treat it as defence in depth: it narrows the casual paths but
+   cannot stop a determined exfiltration through the device.
+4. Tell the agent in `.claude/skills/backlog-task/SKILL.md` that a device may be attached
+   (`adb devices`), that it may install the debug build and use `adb` for verification, and
+   that device checks are recorded in the artefact but are never a substitute for the gate.
+5. In Google Cloud Console, restrict `GOOGLE_API_KEY` to Android apps with package
+   `com.github.pvtitov.simplewishlist` and your signing certificate fingerprints (debug and
+   release), and to the APIs the app uses. Anything running on the device can reach the
+   internet, so assume the key in `local.properties` can leak, and make a leaked key close to
+   worthless.
+6. Add a launch check to `scripts/agent-loop.sh` after the gate, run only when the pinned
+   device is attached: `installDebug`, start `MainActivity`, wait a few seconds, and fail
+   the loop if `adb logcat -b crash` shows a crash in `com.github.pvtitov.simplewishlist`.
+   The gate passed on an APK that crashed on launch (missing keys, see T-009), and this
+   catches that whole class of failure.
+
+### T-014: Compose UI tests for navigation, including a friend's wish list
+- Status: todo
+- Assignee: agent
+- Depends on: T-007, T-013
+
+Today the friend screens (`Wishes(friendIndex)`, `Wish(friendIndex, wishIndex)`) have never
+been run on a device, because adding a friend was broken (T-007). Only the JVM back-stack
+tests cover their navigation. `androidTest` holds only the stock `ExampleInstrumentedTest`.
+
+Add instrumented Compose UI tests (`app/src/androidTest`) running the real `AwlViewModel`
+and `InteractorDefault` on fake data sources (same approach as `AwlViewModelTests`; this
+needs a way to replace `DI.interactor` in instrumented tests, so keep that minimal). Cover:
+- My Wishes → open a wish → back (system back and the top-bar arrow);
+- Friends → friend → friend's wish list → single wish → back twice → Friends;
+- the arrow and bottom bar visibility rules on each of those screens;
+- system back on a tab leaves the activity.
+
+Acceptance: `./gradlew connectedDebugAndroidTest` passes on the attached device (output
+recorded in the artefact); global gate passes. If no device is available, block.
