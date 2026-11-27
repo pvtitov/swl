@@ -108,7 +108,7 @@ alignment, and that difference is documented in the artefact. Global gate
 passes.
 
 ### T-005: Bump the Compose BOM to a release with Compose 1.11.x
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: T-003
 
@@ -156,3 +156,19 @@ Acceptance:
 - the back-stack rules above are covered by a JVM unit test of the extracted
   back-stack logic, and the test passes;
 - global gate passes.
+
+### T-006: Upgrade AGP to 9.1+ and compileSdk to 37 to unblock Compose ≥ 1.12
+- Status: proposed
+- Assignee: agent
+- Depends on: T-004
+
+Proposed by the agent while working on T-005 (see `backlog/T-005.md`, *Implementation notes*).
+Every stable Compose BOM after `2026.06.01` (Compose 1.12.x, and `2026.11.01` with Compose
+1.13.0 / material3 1.5.0) fails `:app:checkDebugAarMetadata`. Its AARs require Android Gradle
+plugin ≥ 9.1.0 and compileSdk ≥ 37, but the app is on AGP 8.12.3 and compileSdk 36. Upgrade
+AGP (and Gradle, if AGP 9.1 needs a newer Gradle) and compileSdk, then bump the Compose BOM to
+the latest stable release. AGP 9 has breaking DSL changes (for example, built-in Kotlin), so
+this is more than a version bump and needs human approval.
+
+Acceptance: `debugRuntimeClasspath` resolves Compose from the latest stable BOM, targetSdk is
+unchanged unless approved separately, and the global gate passes.
