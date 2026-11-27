@@ -1,0 +1,47 @@
+# AwlViewModel requirements
+
+These describe the **desired** behaviour of `ui/viewmodel/AwlViewModel`. Tests in `AwlViewModelTests` are written against this spec, and a test is allowed to fail until production code catches up. Each test name maps to a requirement ID.
+
+**Scope:** authentication and *my* wish list.
+**Out of scope for now:** friends (`saveFriend`, `friendListFlow`, `wishListByFriendFlow`), avatar (`avatarUrlFlow`) and error reporting. The ViewModel exposes no error state, so failures only show up as `isLoading = false` plus the state described below.
+
+**"Loading cycle"** means `isLoadingFlow` becomes `true` synchronously when the action is called and is `false` once the action finishes, whether it succeeds or fails.
+
+## Auth
+
+| ID | Given / When | Then |
+|----|--------------|------|
+| A1 | logged out; login succeeds | `isAuthorized = true`; loading cycle |
+| A2 | logged out; login fails | `isAuthorized = false`; loading cycle |
+| A3 | logged in; logout succeeds | `isAuthorized = false`; loading cycle |
+| A4 | logged in; remote logout fails | still logged out (`isAuthorized = false`); loading cycle |
+| A5 | logged in with a loaded list; logout | `myWishListFlow` is empty. After logging in again, loading shows the **remote** list, not the previous session's cache |
+
+## Load my wish list
+
+| ID | Given / When | Then |
+|----|--------------|------|
+| L1 | logged in, empty local cache, remote has a list | `myWishListFlow` = remote list; loading cycle |
+| L2 | logged in, local cache has a list | `myWishListFlow` = cached list; remote **not** downloaded (cache-first) |
+| L3 | logged in, empty cache, remote download fails | `myWishListFlow` = empty; loading cycle |
+| L4 | logged out | no-op: `isLoading` stays `false`, list unchanged, no remote calls |
+
+## Change my wish list (add / edit / delete)
+
+Applies to all three actions unless a row says otherwise.
+
+| ID | Given / When | Then |
+|----|--------------|------|
+| W1 | add succeeds | wish appended; `myWishListFlow` updates **without** calling `loadMyWishList()`; full new list uploaded to Drive; loading cycle |
+| W2 | add before the list was ever loaded (empty cache, remote has a list) | result = remote list + new wish, and that is uploaded |
+| W3 | edit succeeds | wish replaced at the **same position**; list updates; uploaded; loading cycle |
+| W4 | delete succeeds | wish removed; list updates; uploaded; loading cycle |
+| W5 | Drive upload fails after a change | `myWishListFlow` **keeps** the local change (optimistic); loading cycle |
+| W6 | edit/delete a wish that isn't in the list | list unchanged; nothing uploaded; loading cycle |
+| W7 | two identical wishes; edit/delete one | exactly one is affected (the first occurrence); the other stays |
+
+## Behaviour already decided, deliberately not tested
+
+- Login failure is silent (no error flow exists). If an error flow is added later, A2 must also assert the emitted error.
+- Add/edit/delete while logged out is unspecified for now.
+- Whether a blank title is valid is unspecified for now (today a `null` title becomes `""`).

@@ -4,59 +4,65 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-"Simple Wish List" is an Android app (Kotlin, Jetpack Compose) that lets a user maintain a wish list and share it with friends without a dedicated backend server. Sharing is currently implemented via Google Drive (each user's wish list is a JSON file in their own Drive; friends are granted read permission on it). Root project name is `Simple Wish List`; the only Gradle module is `app` — the Drive/sharing SDK (`noserver`) was extracted into its own repository (see "`noserver` is now an external dependency" below).
+"Simple Wish List" (internal prefix `Awl`, e.g. `AwlViewModel`, `AwlTheme`) is an Android app (Kotlin, Jetpack Compose) for keeping a wish list and sharing it with friends without a dedicated backend. Each user's wish list is a JSON file in their own Google Drive, accessed through the external `noserver` SDK. Single Gradle module `app`, package `com.github.pvtitov.simplewishlist`.
+
+Branch `v1.2` is a mid-rewrite (commit `bf58803`: "new design … Not fully functioning"). Expect stubs and half-wired paths; see "Known gaps" below before assuming a feature works end to end.
 
 ## Build system
 
-Gradle with Groovy DSL. AGP 8.12.3, Kotlin 2.2.21, compileSdk/targetSdk 36, minSdk 24, JVM target 17.
-
-Common commands (run from repo root):
+Gradle 9.0 with **Groovy DSL** (`settings.gradle`, `build.gradle`, `app/build.gradle`) and no version catalog: versions are hardcoded in `app/build.gradle`. This conflicts with the global Kotlin-DSL/version-catalog defaults. Don't migrate it unless asked. AGP 8.12.3, Kotlin 2.2.21, compileSdk/targetSdk 36, minSdk 24, JVM 17, core library desugaring on.
 
 ```
-./gradlew assembleDebug              # build the app module
-./gradlew build                      # build everything
-./gradlew test                       # run all JVM unit tests
-./gradlew :app:testDebugUnitTest     # run app module unit tests only
-./gradlew test --tests "*.ClassName"                 # run a single test class
-./gradlew test --tests "*.ClassName.methodName"      # run a single test method
-./gradlew connectedAndroidTest       # run instrumented tests (needs a device/emulator)
-./gradlew lint                       # Android lint
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest --tests "*.AwlViewModelTests"
+./gradlew :app:testDebugUnitTest --tests "*.AwlViewModelTests.WHEN login() successful THEN authorized"
+./gradlew :app:lint
+./gradlew connectedAndroidTest      # only the stock ExampleInstrumentedTest stub exists
 ```
 
-There is currently no meaningful unit test coverage in `app` — the only file under `src/androidTest` is the stock Android-Studio-generated `ExampleInstrumentedTest` stub. `app`'s test dependencies (JUnit4, Mockito, MockK, mockito-kotlin, kotlinx-coroutines-test) are wired up in `build.gradle` but unused so far. Treat `./gradlew test` as a build-health check, not a correctness signal, until real tests exist. (`noserver` does have real unit test coverage now — see its own repo.)
+No ktlint/detekt/Spotless and no CI (`.github/workflows` absent): nothing gates merges.
 
-No ktlint/detekt/editorconfig is configured; style follows plain Android Studio Kotlin defaults.
+### Required local config
 
-### `noserver` is now an external dependency — published tag `1.0.0` is broken
+`gradle.properties` is tracked (sets `android.useAndroidX=true` and JVM args); every other `*.properties` except the wrapper's is gitignored. `local.properties` must define `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_API_KEY`. `app/build.gradle` splices them **verbatim** into `buildConfigField "String", ...`, so the values must include their own surrounding double quotes. A missing key compiles to the literal `null`. Both are passed to `NoServer.configure(webClientId, apiKey)` in `utils/DI.init()`, which runs from `MainActivity`'s `init {}` block before any Drive access. The OAuth client ID belongs to this app's package and signing certificate, which is why the app supplies it rather than noserver.
 
-`noserver` used to be a module in this repo (`implementation project(':noserver')`, later `implementation 'com.github.pvtitov:noserver:1.0.0'` resolved from an in-repo `local-repo/`). It has since been extracted to its own standalone repository at `../noserver` (sibling directory, pushed to GitHub as `pvtitov/noserver`) so it can be a real, independently-versioned SDK shared across apps rather than a copy embedded in this monorepo.
+### `noserver` dependency
 
-`app/build.gradle` depends on `implementation 'com.github.pvtitov:noserver:1.0.0'`, resolved via `settings.gradle`'s `https://jitpack.io` repository. **Tag `1.0.0`'s JitPack build fails** (it tried to read a `GOOGLE_WEB_CLIENT_ID` out of `noserver`'s own `local.properties` at build time, which doesn't exist on JitPack's build box), so `./gradlew :app:assembleDebug` will not resolve the dependency until `../noserver` publishes a fixed tag and this repo's coordinate is bumped to it. See that repo's `README.md`/git history for the fix. Until a new tag is published, to build `app` locally you have two options: (a) wait for the new tag, or (b) temporarily point `settings.gradle` back at a local Maven repo (`mavenLocal()`, after running `./gradlew publishToMavenLocal` inside `../noserver`) as a stopgap.
-
-`noserver` no longer bakes a `GOOGLE_WEB_CLIENT_ID` into its own `BuildConfig` at build time — an OAuth web client ID is tied to a specific app's package name and signing certificate, so a single ID compiled into the published AAR could never work across different consuming apps. Instead, `app` reads its own `GOOGLE_WEB_CLIENT_ID` from its own `local.properties` (via a `buildConfigField` in `app/build.gradle`) and passes it to `com.github.pvtitov.noserver.NoServer.configure(...)` once at startup — currently from `utils/DI.init()` (called in `MainActivity`'s `init {}` block), before any `GoogleDriveRepository` use.
+`implementation 'com.github.pvtitov:noserver:2.0.0'`, resolved from JitPack (`settings.gradle`). Its source is the sibling repo `../noserver` (tags 1.0.0–2.0.0; tag 1.0.0's JitPack build was known-broken). If resolution fails, a local stopgap is `./gradlew publishToMavenLocal` in `../noserver` plus temporarily adding `mavenLocal()` to `settings.gradle`. App code uses `GoogleDriveRepository(fileName, default)` with `login()` (returns the user's share token), `download()`, `download(shareToken)`, `upload(...)` and `logout()`. Details live in that repo's README.
 
 ## Architecture
 
-One Gradle module:
+Clean-architecture layering with manual DI (no Hilt/Koin):
 
-- **`app`** (`com.github.pvtitov.simplewishlist`) — the UI and app-level domain logic, built with Jetpack Compose and a single shared `MainViewModel` (no navigation library; screens are modeled as a sealed `Screen` state and switched in `NavigationComposable`). Depends on the external `noserver` SDK (see above) for Google-Drive-backed data sync.
+```
+UI (Compose) → AwlViewModel → Interactor → {RemoteRepository, LocalRepository} → {RemoteDataSource, LocalDataSource}
+```
 
-### `app` module layering
+- **Three model layers, each with its own `Wish`:** `data/model/*Dto` (`@Serializable`, the Drive JSON shape), `domain/model` (`Wish`, `User`, `Status`), and `ui/model` (`Wish` with `link`/`imageLink`, plus `Friend` and `Profile`). Mapping between data and domain lives in `data/mapper/MapperUtils.kt`. UI↔domain mapping is done inline in `AwlViewModel`, using `typealias DomainWish` to dodge the name clash. A domain `User.id` *is* the Drive share token (`UserDto.shareToken`).
+- **`Status<T>`** (`Success`/`Failure`) is the error channel. Repositories wrap data-source calls in `runCatchingCancellable` (`data/repository/Utils.kt`), which rethrows `CancellationException`. Keep that when adding repository methods.
+- **Name clash to watch:** `domain/repository/LocalRepository` is an interface, and `data/repository/LocalRepository` is the concrete class implementing it under the same simple name. `InteractorDefault` depends on the *concrete* data-layer class, not the domain interface. Remote uses the `RemoteRepository`/`RemoteRepositoryDefault` naming instead.
+- **`InteractorDefault`** has cache-first reads: it uses the local list if present, otherwise downloads and caches. Add/edit/delete operate on the full list and write it to the **local** repository only.
+- **`LocalDataSourceImpl`** is purely in-memory (AtomicReference/ConcurrentHashMap), with no persistence across process death.
+- **`RemoteDataSourceDefault`** lazily builds `GoogleDriveRepository` on Drive file `wishlist_2.awl`.
+- **`AwlViewModel`** is the single ViewModel for every screen, built via `AwlViewModel.Factory` from `DI.interactor`. It exposes `StateFlow`s (`isAuthorizedFlow`, `isLoadingFlow`, `myWishListFlow`, `friendListFlow`, `wishListByFriendFlow`, `avatarUrlFlow`). Actions are fire-and-forget `fun`s that launch on an injectable `dispatcherIo` (default `Dispatchers.IO`, which tests replace).
+- **Navigation** is hand-rolled in `ui/composable/common/NavigationComposable.kt` with no navigation library. `ui/model/Screen` is a `@Parcelize` sealed interface. Current screen and back stack are `rememberSaveable` state, and only `MyWishes`/`Friends`/`Wishes` are pushed onto the back stack. Screens refer to items by **index** into the ViewModel's lists (`MyWish(wishIndex)`, `Wish(friendIndex, wishIndex)`). Login/logout navigation is driven by a `LaunchedEffect(isAuthorized)`. The top-bar Save button sets an `isSaveClicked` flag that the active screen consumes and acknowledges through `onSaveClickHandled`.
+- **Logging** goes through `DI.logger` (`Logger` interface), never `android.util.Log` directly.
 
-- `domain/model` — plain `@Serializable` data classes (`User`, `Wish`, `WishList`). `WishList` is the single unit of data downloaded/uploaded as a whole; it bundles `friends`, `wishes`, and `promises` (a friend's login → the `Wish` they've promised to gift).
-- `data/CompositeRepository` — the app's single entry point for remote data. It lazily wraps a `GoogleDriveRepository<WishList>` from `noserver`, transparently runs a one-time `initialize()` (creates the Drive file if missing) before the first real operation, and exposes `getMyLogin`, `downloadMine`, `download(login)`, `upload`, `addFriend`, `logout`. Note: `upload()` invokes `initializer?.invoke()` *after* the Drive upload call, unlike every other method here which invokes it first — worth double-checking whether that's intentional before touching this file.
-- `utils/DI` — a minimal manual DI singleton (no Hilt/Koin). `DI.init()` is called from `MainActivity`'s `init {}` block to configure `noserver` before any Drive access. `DI.compositeRepository` is a lazy singleton.
-- `ui/viewmodel/MainViewModel` — the single ViewModel for the whole app. All screen navigation is driven by mutating `_currentScreenState: StateFlow<Screen>`; all `onClickX` handlers are `suspend fun`s that call into `CompositeRepository` and then push a new `Screen` value. There is no per-screen ViewModel — one god ViewModel backs every Composable screen.
-- `ui/model/Screen` — sealed hierarchy of navigation states (`WishListScreen`, `UsersScreen`, `AddFriendScreen`, `WishScreen`, `NewWishScreen`, `EditWishScreen`, `DeleteWishScreen`), each carrying whatever data that screen needs (e.g. `WishListScreen(myWishList)`), consumed by `ui/composable/common/NavigationComposable`.
-- `ui/composable/{common,element,item,screen}` — Compose UI, split into shared scaffolding (`common`), small reusable pieces (`element`), list-row items (`item`), and full screens (`screen`).
+## Testing
 
-### `noserver` SDK (external — lives at `../noserver`)
+`app/src/test/.../ui/viewmodel/AwlViewModelTests.kt` drives the real `AwlViewModel` → `InteractorDefault` → repositories stack, with hand-written **fakes** at the data-source boundary (`LocalDataSourceFake`, `RemoteDataSourceFake`, configured via `InitData`) and a `StandardTestDispatcher`. Follow this fake-the-data-source pattern rather than mocking. Mockito/MockK are on the classpath but unused.
 
-`NoServer.configure(googleWebClientId)` — must be called once (see `utils/DI.init` above) with this app's own OAuth web client ID before any Drive access. `GoogleDriveRepository<T>` — generic Drive-backed store for a single JSON file named `fileName`. Auth/Drive-client access goes through `GoogleDriveAuthorizationManager.runWithGoogleDrive { drive -> ... }`, which wraps `GoogleDriveAuthenticator`/`GoogleDriveAuthorizer` (Credential Manager + Google Sign-In). All I/O runs on a dedicated single-thread executor context and older Drive calls are bridged to coroutines with `suspendCoroutine`. This is effectively its entire public API surface, plus `JsonUtils` (internal JSON (de)serialization helper) and the manifest-declared `NoServerActivity`/`NoServerApplication` used internally for the auth flow. Full details, consumer requirements, and unit tests now live in that repo, not here — see its `README.md`.
+**Test-source `DI` shadow:** `app/src/test/.../utils/DI.kt` declares the same FQN `com.github.pvtitov.simplewishlist.utils.DI` as the main one, and the test copy wins on the unit-test classpath. It swaps in `LoggerTest` (println) because `android.util.Log` isn't available on the JVM. If you add members to the main `DI`, mirror them in the test copy, or JVM tests will fail to compile or link.
 
-An earlier in-progress rewrite of the sharing layer (`protocol/`: `NoServer`, `ShareProtocol`, `SharingManager`, `SigningManager`, `Interactor`, per-backend repositories) was scaffolding that didn't compile and was deleted before extraction (commit `a79c874` in this repo's history, "protocol in progress. might not compile", has the last copy if that rewrite is ever picked back up).
+## Known gaps (v1.2 WIP)
+
+- Wish add/edit/delete never call `RemoteRepository.upload`, so changes stay in memory and are not synced to Drive.
+- Nothing populates `friendListFlow` or `wishListByFriendFlow`. `saveFriend` creates `User(id = "")` (no share token). `LocalDataSourceImpl.addFriend` is a no-op while the friend list is `null`.
+- `Profile.avatarUrl` is always `null` (TODO).
+- In `loadMyWishList`, the code after `collect { }` (`delay`/`joinAll()`) is effectively dead.
 
 ## Repository hygiene
 
-- `private/` (gitignored) holds release signing artifacts, built `.aab`/`.apk` files, and plaintext internal planning/privacy-policy notes — never stage or glob-add anything from it.
-- No CI is configured (no `.github/workflows`) — nothing currently gates merges on build/test/lint.
+- `private/` (gitignored) holds release signing artifacts, built bundles and private notes. Never stage anything from it.
+- `app/release/app-release.aab` **is tracked** (added in `bf58803`). Don't add more build outputs.
