@@ -84,7 +84,7 @@ Acceptance:
 - Global gate passes.
 
 ### T-003: Make dependency versioning consistent
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: T-002
 
