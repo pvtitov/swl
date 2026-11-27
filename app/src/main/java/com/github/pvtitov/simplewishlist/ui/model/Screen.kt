@@ -1,18 +1,26 @@
 package com.github.pvtitov.simplewishlist.ui.model
 
-import android.os.Parcelable
 import androidx.compose.runtime.Stable
-import kotlinx.parcelize.Parcelize
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
 
 @Stable
-@Parcelize
-sealed interface Screen : Parcelable {
+@Serializable
+sealed interface Screen : NavKey {
+    @Serializable
     data object Login : Screen
+    @Serializable
     data object MyWishes : Screen
+    @Serializable
     data object NewWish : Screen
+    @Serializable
     data object NewFriend : Screen
+    @Serializable
     data class MyWish(val wishIndex: Int) : Screen
+    @Serializable
     data object Friends : Screen
+    @Serializable
     data class Wishes(val friendIndex: Int) : Screen
+    @Serializable
     data class Wish(val friendIndex: Int, val wishIndex: Int) : Screen
 }

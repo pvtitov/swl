@@ -129,7 +129,7 @@ Acceptance: `debugRuntimeClasspath` resolves every `androidx.compose.*` artifact
 artefact, and the global gate passes.
 
 ### T-004: Migrate navigation to Jetpack Navigation 3
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: T-005
 

@@ -1,5 +1,8 @@
 package com.github.pvtitov.simplewishlist.ui.composable.common
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
 import coil3.compose.AsyncImage
 import com.github.pvtitov.simplewishlist.R
 import com.github.pvtitov.simplewishlist.ui.composable.screen.*
@@ -40,11 +44,8 @@ fun NavigationComposable(
 ) {
     val viewModel = viewModel<AwlViewModel>(factory = AwlViewModel.Factory)
 
-    val currentScreenState = rememberSaveable { mutableStateOf<Screen>(Screen.Login) }
-    val screensBackStackState = rememberSaveable { mutableStateListOf<Screen>() }
-
-    val navigation: Navigation =
-        remember { createNavigation(currentScreenState, screensBackStackState) }
+    val backStack = rememberNavBackStack(Screen.Login)
+    val navigation = remember(backStack) { ScreenBackStack(backStack) }
     val logger: Logger = remember { DI.logger }
 
     val backContentDescription = stringResource(R.string.back_content_description)
@@ -60,7 +61,7 @@ fun NavigationComposable(
     val navigationBarIcons = remember { listOf(R.drawable.ic_heart_24, R.drawable.ic_friends_24) }
     val navigationBarTitles = remember { listOf(myWishesTitle, friendsTitle) }
 
-    val currentScreen by navigation.currentScreenState
+    val currentScreen = navigation.current
 
     val isBottomBarAvailable = currentScreen is Screen.MyWishes || currentScreen is Screen.Friends
 
@@ -187,88 +188,104 @@ fun NavigationComposable(
                 contentAlignment = Alignment.Center
             ) {
                 val updateTitle: (String) -> Unit = { setTopBarTitle(it) }
-                updateTitle("")
 
-                when (val screen = currentScreen) {
-                    is Screen.Login -> LoginScreen(
-                        onLoginWithGoogle = viewModel::loginWithGoogle
-                    )
+                NavDisplay(
+                    backStack = navigation.visibleEntries,
+                    onBack = { navigation.back() },
+                    contentAlignment = Alignment.Center,
+                    // The app has never animated screen changes. An animated outgoing screen
+                    // would also stay composed and keep writing its own top-bar title.
+                    transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                    popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+                    predictivePopTransitionSpec = {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    },
+                ) { key ->
+                    NavEntry(key) {
+                        updateTitle("")
 
-                    is Screen.MyWishes -> MyWishesScreen(
-                        wishes = myWishList,
-                        onMyWishClicked = { navigation.open(Screen.MyWish(it)) },
-                        onTopBarTitle = updateTitle,
-                        onDeleteWish = { viewModel.deleteWish(it) }
-                    )
+                        when (val screen = key as Screen) {
+                            is Screen.Login -> LoginScreen(
+                                onLoginWithGoogle = viewModel::loginWithGoogle
+                            )
 
-                    is Screen.NewWish -> NewWishScreen(
-                        onTopBarTitle = updateTitle,
-                        isSaveClicked = isSaveClicked,
-                        onSaveClickHandled = {
-                            viewModel.addWish(it)
-                            isSaveClicked = false
-                            navigation.back()
-                        }
-                    )
+                            is Screen.MyWishes -> MyWishesScreen(
+                                wishes = myWishList,
+                                onMyWishClicked = { navigation.open(Screen.MyWish(it)) },
+                                onTopBarTitle = updateTitle,
+                                onDeleteWish = { viewModel.deleteWish(it) }
+                            )
 
-                    is Screen.NewFriend -> NewFriendScreen(
-                        onTopBarTitle = updateTitle,
-                        isSaveClicked = isSaveClicked,
-                        onSaveClickHandled = { name, login ->
-                            viewModel.saveFriend(name, login)
-                            isSaveClicked = false
-                            navigation.back()
-                        }
-                    )
+                            is Screen.NewWish -> NewWishScreen(
+                                onTopBarTitle = updateTitle,
+                                isSaveClicked = isSaveClicked,
+                                onSaveClickHandled = {
+                                    viewModel.addWish(it)
+                                    isSaveClicked = false
+                                    navigation.back()
+                                }
+                            )
 
-                    is Screen.MyWish -> {
-                        val wishIndex = screen.wishIndex
-                        val wish = myWishList[wishIndex]
-                        MyWishScreen(
-                            wish = wish,
-                            onTopBarTitle = updateTitle,
-                            isSaveClicked = isSaveClicked,
-                            onSaveClickHandled = {
-                                viewModel.editWish(wish, it)
-                                isSaveClicked = false
-                                navigation.back()
-                            }
-                        )
-                    }
+                            is Screen.NewFriend -> NewFriendScreen(
+                                onTopBarTitle = updateTitle,
+                                isSaveClicked = isSaveClicked,
+                                onSaveClickHandled = { name, login ->
+                                    viewModel.saveFriend(name, login)
+                                    isSaveClicked = false
+                                    navigation.back()
+                                }
+                            )
 
-                    is Screen.Friends -> FriendsScreen(
-                        friends = friendList,
-                        onFriendClicked = { navigation.open(Screen.Wishes(it)) },
-                        onTopBarTitle = updateTitle
-                    )
-
-                    is Screen.Wishes -> {
-                        val friendIndex = screen.friendIndex
-                        val friend = friendList[friendIndex]
-                        val wishList = wishListByFriend[friendIndex]
-                        WishesScreen(
-                            friend = friend,
-                            wishes = wishList,
-                            onWishClicked = { wishIndex ->
-                                navigation.open(
-                                    Screen.Wish(
-                                        friendIndex,
-                                        wishIndex
-                                    )
+                            is Screen.MyWish -> {
+                                val wishIndex = screen.wishIndex
+                                val wish = myWishList[wishIndex]
+                                MyWishScreen(
+                                    wish = wish,
+                                    onTopBarTitle = updateTitle,
+                                    isSaveClicked = isSaveClicked,
+                                    onSaveClickHandled = {
+                                        viewModel.editWish(wish, it)
+                                        isSaveClicked = false
+                                        navigation.back()
+                                    }
                                 )
                             }
-                        )
-                    }
 
-                    is Screen.Wish -> {
-                        val friendIndex = screen.friendIndex
-                        val wishIndex = screen.wishIndex
-                        val wishList = wishListByFriend[friendIndex]
-                        val wish = wishList[wishIndex]
-                        WishScreen(
-                            wish = wish,
-                            onTopBarTitle = updateTitle
-                        )
+                            is Screen.Friends -> FriendsScreen(
+                                friends = friendList,
+                                onFriendClicked = { navigation.open(Screen.Wishes(it)) },
+                                onTopBarTitle = updateTitle
+                            )
+
+                            is Screen.Wishes -> {
+                                val friendIndex = screen.friendIndex
+                                val friend = friendList[friendIndex]
+                                val wishList = wishListByFriend[friendIndex]
+                                WishesScreen(
+                                    friend = friend,
+                                    wishes = wishList,
+                                    onWishClicked = { wishIndex ->
+                                        navigation.open(
+                                            Screen.Wish(
+                                                friendIndex,
+                                                wishIndex
+                                            )
+                                        )
+                                    }
+                                )
+                            }
+
+                            is Screen.Wish -> {
+                                val friendIndex = screen.friendIndex
+                                val wishIndex = screen.wishIndex
+                                val wishList = wishListByFriend[friendIndex]
+                                val wish = wishList[wishIndex]
+                                WishScreen(
+                                    wish = wish,
+                                    onTopBarTitle = updateTitle
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -324,56 +341,6 @@ fun Avatar(
             )
         }
     }
-}
-
-fun createNavigation(
-    currentScreenState: MutableState<Screen>,
-    screensBackStackState: SnapshotStateList<Screen>
-): Navigation {
-    return object : Navigation {
-        override val currentScreenState: State<Screen>
-            get() = currentScreenState
-
-        override val isBackAvailable: Boolean
-            get() {
-                val currentScreen = currentScreenState.value
-                return screensBackStackState.isNotEmpty() && (
-                        currentScreen is Screen.Wishes
-                                || currentScreen is Screen.MyWish
-                                || currentScreen is Screen.Wish
-                                || currentScreen is Screen.NewWish
-                                || currentScreen is Screen.NewFriend
-                        )
-            }
-
-        override fun open(screen: Screen) {
-            saveToBackStack(currentScreenState.value)
-            currentScreenState.value = screen
-
-        }
-
-        override fun back() {
-            val previousScreen = screensBackStackState.removeLastOrNull()
-            if (previousScreen != null) currentScreenState.value = previousScreen
-        }
-
-        private fun saveToBackStack(screen: Screen) {
-            when (screen) {
-                is Screen.Friends,
-                is Screen.MyWishes,
-                is Screen.Wishes -> screensBackStackState.add(screen)
-
-                else -> screensBackStackState.clear()
-            }
-        }
-    }
-}
-
-interface Navigation {
-    val currentScreenState: State<Screen>
-    val isBackAvailable: Boolean
-    fun open(screen: Screen)
-    fun back()
 }
 
 private const val TAG = "NavigationComposable"
