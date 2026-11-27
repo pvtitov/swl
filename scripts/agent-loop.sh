@@ -151,7 +151,8 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   res="$(result_of "$log")"
   echo "agent-loop: exit=$rc subtype=$(jq -r '.subtype // "none"' <<<"$res") cost=\$$(jq -r '.total_cost_usd // 0' <<<"$res") turns=$(jq -r '.num_turns // 0' <<<"$res") session=$(jq -r '.session_id // "?"' <<<"$res")"
   [[ $rc -eq 124 ]] && die "task timed out after $TASK_TIMEOUT. Inspect $log and git status"
-  [[ "$(jq -r '.is_error // true' <<<"$res")" == false ]] || die "session ended with an error (exit $rc). Inspect $log, $log.stderr and git status"
+  # Not `.is_error // true`: jq's `//` also replaces an explicit false.
+  [[ "$(jq -r '.is_error == false' <<<"$res")" == true ]] || die "session ended with an error (exit $rc). Inspect $log, $log.stderr and git status"
 
   status="$(jq -r '.structured_output.status // empty' <<<"$res")"
   id="$(jq -r '.structured_output.task_id // empty' <<<"$res")"
