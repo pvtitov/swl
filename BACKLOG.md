@@ -390,3 +390,70 @@ needs a way to replace `DI.interactor` in instrumented tests, so keep that minim
 
 Acceptance: `./gradlew connectedDebugAndroidTest` passes on the attached device (output
 recorded in the artefact); global gate passes. If no device is available, block.
+
+### T-016: Make AwlViewModel meet its requirements spec
+- Status: proposed
+- Assignee: agent
+- Depends on: T-015
+
+`docs/requirements/AwlViewModel.md` (merged from `v1.2`) specifies the desired `AwlViewModel`
+behaviour, and `AwlViewModelTests` is written against it. 11 of those tests fail on the
+current code, so the v1.2 merge `@Ignore`d them with the reason
+`Spec <ID> not met yet; T-016 makes it pass`. They fail because:
+- A5: logout doesn't clear `myWishListFlow` or the local cache, so the next session shows the
+  previous user's list;
+- L4: `loadMyWishList()` sets `isLoading = true` while logged out and never resets it. It
+  collects `isAuthorizedFlow` forever, and the `delay`/`joinAll()` after `collect { }` is dead
+  code (a CLAUDE.md "Known gap"; remove it as part of the fix);
+- W1–W7: add/edit/delete don't update `myWishListFlow` without a reload, edit/delete have no
+  loading cycle, nothing is uploaded (T-015), and the duplicate-wish rule (first occurrence
+  only) isn't met.
+
+Remove every `@Ignore` that names T-016 and make the production code satisfy the spec.
+Don't change the spec or the assertions; if a requirement turns out to be wrong or
+impossible, block and ask. Remove the dead-code and sync-gap bullets from "Known gaps" in
+`CLAUDE.md` once they are fixed.
+
+Acceptance:
+- no `@Ignore` referring to T-016 remains, and all `AwlViewModelTests` pass;
+- global gate passes.
+
+### T-017: Load friends and their wish lists into the UI
+- Status: proposed
+- Assignee: agent
+- Depends on: T-007
+
+`AwlViewModel` never assigns `_friendListFlow` or `_wishListByFriendFlow`; they stay empty
+lists, so the Friends tab and a friend's wish list (`Wishes(friendIndex)`,
+`Wish(friendIndex, wishIndex)`) can't show anything even after T-007 fixes adding a friend.
+`InteractorDefault` already reads friends from the local repository and downloads a friend's
+list by share token (cache first).
+
+Add a load path for friends and their wish lists (for example `loadFriends()`, triggered
+when the Friends tab opens and after a friend is saved). Keep the lists index-aligned:
+`wishListByFriendFlow[i]` belongs to `friendListFlow[i]`, because screens navigate by index.
+Before writing tests, add the friends requirements to `docs/requirements/AwlViewModel.md`
+(currently out of scope there) and get the human to approve them, the same way the auth and
+my-wish-list requirements were written.
+
+Acceptance:
+- new `AwlViewModelTests` (data-source fakes) show friends and their wish lists emitted,
+  index-aligned, and a failed download of one friend's list not hiding the others. They fail
+  before the change;
+- global gate passes. Remove the friends bullet from "Known gaps" in `CLAUDE.md`.
+
+### T-018: Show the signed-in user's avatar
+- Status: proposed
+- Assignee: agent
+- Depends on: -
+
+`Profile.avatarUrl` is always `null` (`// TODO get user avator url` in
+`AwlViewModel.loginWithGoogle`), so the top bar never shows the user's picture. Triage first:
+find out whether `noserver`'s `login()` result or the Google sign-in credential exposes a
+profile photo URL. If it doesn't, block with the options (for example, extend `noserver`,
+which is a separate repo and needs a human).
+
+Acceptance:
+- after a successful login `avatarUrlFlow` emits the URL from the sign-in result, covered by
+  an `AwlViewModelTests` test with the data-source fakes;
+- global gate passes. Remove the avatar bullet from "Known gaps" in `CLAUDE.md`.

@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-"Simple Wish List" is an Android app (Kotlin, Jetpack Compose) that lets a user keep a wish list and share it with friends without a dedicated backend: each user's wish list is a JSON file (`wishlist_2.awl`) in their own Google Drive, and friends read it via a share token. The only Gradle module is `app` (`com.github.pvtitov.simplewishlist`). Drive access comes from the external `noserver` SDK (see below).
+"Simple Wish List" (internal prefix `Awl`, e.g. `AwlViewModel`, `AwlTheme`) is an Android app (Kotlin, Jetpack Compose) that lets a user keep a wish list and share it with friends without a dedicated backend: each user's wish list is a JSON file (`wishlist_2.awl`) in their own Google Drive, and friends read it via a share token. The only Gradle module is `app` (`com.github.pvtitov.simplewishlist`). Drive access comes from the external `noserver` SDK (see below).
 
 ## Build system
 
-Gradle with Groovy DSL (no version catalog). AGP 8.12.3, Kotlin 2.2.21, compileSdk/targetSdk 36, minSdk 24, JVM target 17, core library desugaring on.
+Gradle with Groovy DSL (`settings.gradle`, `build.gradle`, `app/build.gradle`). Every plugin and library version lives in the version catalog `gradle/libs.versions.toml` (`alias(libs.plugins.x)` / `libs.x`); don't add version literals to the build scripts. AGP 8.12.3, Kotlin 2.2.21, compileSdk/targetSdk 36, minSdk 24, JVM target 17, core library desugaring on.
 
 ```
 ./gradlew assembleDebug                                   # build the app
@@ -46,18 +46,29 @@ UI (Compose)  →  AwlViewModel  →  Interactor  →  Local/RemoteRepository (d
 - **`utils/DI`**: a singleton object holding lazy `interactor` and `logger`. **`app/src/test/.../utils/DI.kt` is a second copy with the same fully-qualified name.** It shadows the main one in JVM unit tests and swaps `LoggerDefault` (which uses `android.util.Log`) for `LoggerTest` (`println`). If you change `DI`, change both files. Classes reach the logger through `DI.logger`, so use `DI.logger` rather than `android.util.Log` in anything that unit tests touch.
 - **`domain/`**: `model` (`Wish`, `User`, and `Status<T>` = `Success(result)` | `Failure(error)`), `repository` interfaces, and `interactor/InteractorDefault`. That interactor holds the business rules: reads go to the local cache first and fall back to remote (writing the result back to the cache); add/edit/delete wish rewrite the whole list in the local repository; friends are local only.
 - **`data/`**: `model` holds the `@Serializable` DTOs, `mapper/MapperUtils` handles `toData()`/`toDomain()`, and `repository` holds the implementations. Every repository method is wrapped in `runCatchingCancellable` (`data/repository/Utils.kt`), which converts exceptions to `Status.Failure` and rethrows `CancellationException`. `datasource/LocalDataSourceImpl` is **purely in-memory** (atomics plus a `ConcurrentHashMap`), so nothing survives process death. `RemoteDataSourceDefault` wraps `GoogleDriveRepository`. A user's identity is their Drive share token: domain `User.id` maps 1:1 to `UserDto.shareToken`, and friends' wish lists are cached and downloaded by that token.
-- **Current sync gap**: `RemoteRepository.upload()` exists, but nothing calls it. Wish edits only update the local in-memory cache and never reach Drive. Keep this in mind before assuming changes persist.
+- **Name clash**: `domain/repository/LocalRepository` is an interface, and `data/repository/LocalRepository` is the concrete class implementing it under the same simple name. `InteractorDefault` and `DI` import the *concrete* data-layer class. Remote uses `RemoteRepository`/`RemoteRepositoryDefault` instead.
 - **`ui/viewmodel/AwlViewModel`**: the single ViewModel for every screen. Its constructor takes `(interactor, dispatcherIo = Dispatchers.IO)`, and production code builds it through `AwlViewModel.Factory` from `DI.interactor`. It exposes `StateFlow`s (`isAuthorizedFlow`, `isLoadingFlow`, `myWishListFlow`, `friendListFlow`, `wishListByFriendFlow`) plus fire-and-forget action methods that launch on `viewModelScope` and then reload data. It maps domain `Wish` to the UI `ui/model/Wish` (the domain type is aliased as `DomainWish`).
-- **Navigation** (`ui/composable/common/NavigationComposable`): no navigation library. `Screen` is a sealed `@Parcelize` interface. Screens that show list items carry **indices** into the ViewModel's lists (`MyWish(wishIndex)`, `Wishes(friendIndex)`, `Wish(friendIndex, wishIndex)`), not the items themselves. The current screen and a custom back stack are held in `rememberSaveable` state, and a `Navigation` object (`open`/`back`) is built by `createNavigation`. The back stack only keeps `MyWishes`/`Friends`/`Wishes` and is cleared when you open a screen from anywhere else. Whether you are on `Login` or `MyWishes` follows `isAuthorizedFlow`.
+- **Navigation** (`ui/composable/common/NavigationComposable`) uses Jetpack Navigation 3. `ui/model/Screen` is a `@Serializable` sealed `NavKey`. The back stack comes from `rememberNavBackStack` and is rendered by `NavDisplay`. Screens that show list items carry **indices** into the ViewModel's lists (`MyWish(wishIndex)`, `Wishes(friendIndex)`, `Wish(friendIndex, wishIndex)`), not the items themselves. The back-stack rules live in `ScreenBackStack` (`open`/`back`/`current`): only `MyWishes`/`Friends`/`Wishes` are kept, the stack is cleared when you open a screen from anywhere else, and system back pops exactly when the top-bar back arrow is shown. A `LaunchedEffect(isAuthorized)` switches between `Login` and `MyWishes`. The top-bar Save button sets an `isSaveClicked` flag that the active screen consumes and acknowledges through `onSaveClickHandled`.
 - **`ui/composable/{common,element,item,screen}`**: shared scaffolding, small reusable pieces, list rows, and full screens.
 
 ## Tests
 
-- `app/src/test/.../ui/viewmodel/AwlViewModelTests.kt` builds the real `InteractorDefault` and repositories on top of in-file `LocalDataSourceFake`/`RemoteDataSourceFake` and runs `AwlViewModel` under `runTest` with a `StandardTestDispatcher`. Each test calls `prepareViewModel(dispatcher, InitData(...))`, which seeds the fakes (`myWishListLocal`/`myWishListRemote`) and logs in first unless `shouldLogin = false`. It covers four flows: login, logout, loading my wish list from remote, and adding a wish. To add tests, follow the same pattern and fake at the data-source level.
+- `docs/requirements/AwlViewModel.md` specifies the **desired** `AwlViewModel` behaviour (auth and my wish list) as requirement IDs (A1–A5, L1–L4, W1–W7). Each test name starts with the ID it covers. Tests are written against the spec, not the current code. Ones that the production code doesn't satisfy yet are `@Ignore`d with a reason pointing at the backlog task that will make them pass (currently T-016).
+- `app/src/test/.../ui/viewmodel/AwlViewModelTests.kt` builds the real `InteractorDefault` and repositories on top of in-file `LocalDataSourceFake`/`RemoteDataSourceFake` and runs `AwlViewModel` under `runTest`. Each test calls `prepareViewModel(InitData(...))`, which seeds the fakes (`myWishListLocal`/`myWishListRemote`, plus `loginFails`/`logoutFails`/`downloadFails`/`uploadFails`) and logs in first unless `shouldLogin = false`. To add tests, add the requirement to the spec first, then follow the same pattern and fake at the data-source level.
+- `app/src/test/.../ui/composable/common/ScreenBackStackTests.kt` covers the navigation back-stack rules.
 - Mockito, mockito-kotlin and MockK are on the test classpath but unused.
 - `androidTest` only holds the stock `ExampleInstrumentedTest`.
 
+## Known gaps
+
+- **Current sync gap**: wish add/edit/delete never call `RemoteRepository.upload()`, so changes stay in the in-memory cache and never reach Drive (T-015).
+- Nothing populates `friendListFlow` or `wishListByFriendFlow` (T-017). `saveFriend` creates `User(id = "")` (no share token), and `LocalDataSourceImpl.addFriend` is a no-op while the friend list is `null` (T-007).
+- `Profile.avatarUrl` is always `null` (T-018).
+- In `AwlViewModel.loadMyWishList`, the code after `collect { }` (`delay`/`joinAll()`) is effectively dead (T-016).
+
 ## Repository hygiene
+
+- `app/release/app-release.aab` **is tracked** (added in `bf58803`). Don't add more build outputs.
 
 - `private/` (gitignored) holds release signing artifacts, built `.aab`/`.apk` files, and internal planning/privacy-policy notes. Never stage anything from it.
 - An earlier, abandoned rewrite of the sharing layer (`protocol/`: `ShareProtocol`, `SharingManager`, `SigningManager`, …) was deleted; commit `a79c874` ("protocol in progress. might not compile") has the last copy.

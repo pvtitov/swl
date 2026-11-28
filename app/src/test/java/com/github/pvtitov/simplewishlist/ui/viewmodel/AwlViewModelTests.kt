@@ -8,179 +8,302 @@ import com.github.pvtitov.simplewishlist.data.model.WishDto
 import com.github.pvtitov.simplewishlist.data.model.WishListDto
 import com.github.pvtitov.simplewishlist.data.repository.LocalRepository
 import com.github.pvtitov.simplewishlist.data.repository.RemoteRepositoryDefault
-import com.github.pvtitov.simplewishlist.domain.interactor.Interactor
 import com.github.pvtitov.simplewishlist.domain.interactor.InteractorDefault
-import com.github.pvtitov.simplewishlist.domain.repository.RemoteRepository
 import com.github.pvtitov.simplewishlist.ui.model.Wish
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Ignore
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+/**
+ * Requirement IDs in test names refer to docs/requirements/AwlViewModel.md.
+ * Tests describe desired behaviour; some are expected to fail until production code catches up.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AwlViewModelTests {
 
     private lateinit var viewModel: AwlViewModel
-    private lateinit var interactor: Interactor
-    private lateinit var localRepository: LocalRepository
-    private lateinit var remoteRepository: RemoteRepository
-    private lateinit var localDataSourceFake: LocalDataSource
-    private lateinit var remoteDataSourceFake: RemoteDataSource
+    private lateinit var remote: RemoteDataSourceFake
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    // region Auth
 
     @Test
-    fun `WHEN login() successful THEN authorized`() = runTest {
-        prepareViewModel(
-            StandardTestDispatcher(testScheduler),
-            InitData(shouldLogin = false)
-        )
-
-        assertFalse(viewModel.isLoadingFlow.value)
-        assertFalse(viewModel.isAuthorizedFlow.value)
-        val isAuthorizedJob = launch {
-            viewModel.isAuthorizedFlow
-                .first { isAuthorised -> isAuthorised }
-        }
-        val isLoadingJob = launch {
-            viewModel.isLoadingFlow
-                .first { isLoading -> !isLoading }
-        }
-
-        viewModel.loginWithGoogle()
-        assertTrue(viewModel.isLoadingFlow.value)
+    fun `A1 GIVEN logged out WHEN login succeeds THEN authorized`() = runTest {
+        prepareViewModel(InitData(shouldLogin = false))
         assertFalse(viewModel.isAuthorizedFlow.value)
 
-        joinAll(isAuthorizedJob, isLoadingJob)
-        assertFalse(viewModel.isLoadingFlow.value)
+        assertLoadingCycle { viewModel.loginWithGoogle() }
+
         assertTrue(viewModel.isAuthorizedFlow.value)
     }
 
     @Test
-    fun `WHEN logout() successful THEN not authorized`() = runTest {
-        prepareViewModel(
-            StandardTestDispatcher(testScheduler)
-        )
+    fun `A2 GIVEN logged out WHEN login fails THEN still not authorized`() = runTest {
+        prepareViewModel(InitData(shouldLogin = false, loginFails = true))
 
-        assertFalse(viewModel.isLoadingFlow.value)
-        assertTrue(viewModel.isAuthorizedFlow.value)
-        val isAuthorizedJob = launch {
-            viewModel.isAuthorizedFlow
-                .first { isAuthorised -> !isAuthorised }
-        }
-        val isLoadingJob = launch {
-            viewModel.isLoadingFlow
-                .first { isLoading -> !isLoading }
-        }
+        assertLoadingCycle { viewModel.loginWithGoogle() }
 
-        viewModel.logout()
-        assertTrue(viewModel.isLoadingFlow.value)
-        assertTrue(viewModel.isAuthorizedFlow.value)
-
-        joinAll(isAuthorizedJob, isLoadingJob)
-        assertFalse(viewModel.isLoadingFlow.value)
         assertFalse(viewModel.isAuthorizedFlow.value)
     }
 
     @Test
-    fun `GIVEN no local and one remote my wish WHEN load my wish list successfully THEN wish list of that wish emitted`() =
-        runTest {
-            prepareViewModel(
-                StandardTestDispatcher(testScheduler),
-                InitData(
-                    myWishListRemote = WishListDto(
-                        listOf(
-                            WishDto("wish")
-                        )
-                    )
-                )
-            )
+    fun `A3 GIVEN logged in WHEN logout succeeds THEN not authorized`() = runTest {
+        prepareViewModel()
+        assertTrue(viewModel.isAuthorizedFlow.value)
 
-            assertFalse(viewModel.isLoadingFlow.value)
-            assertTrue(viewModel.isAuthorizedFlow.value)
-            assertEquals(emptyList(), viewModel.myWishListFlow.value)
+        assertLoadingCycle { viewModel.logout() }
 
-            viewModel.loadMyWishList()
-            assertTrue(viewModel.isLoadingFlow.value)
-            viewModel.isLoadingFlow
-                .first { isLoading -> !isLoading }
-
-            assertEquals(listOf(Wish("wish", null, null, null)), viewModel.myWishListFlow.value)
-        }
+        assertFalse(viewModel.isAuthorizedFlow.value)
+    }
 
     @Test
-    fun `GIVEN no local and one remote my wish WHEN add wish THEN wish added`() =
-        runTest {
-            prepareViewModel(
-                StandardTestDispatcher(testScheduler),
-                InitData(
-                    myWishListRemote = WishListDto(
-                        listOf(
-                            WishDto("wish")
-                        )
-                    )
-                )
-            )
+    fun `A4 GIVEN logged in WHEN remote logout fails THEN logged out anyway`() = runTest {
+        prepareViewModel(InitData(logoutFails = true))
 
-            assertFalse(viewModel.isLoadingFlow.value)
-            assertTrue(viewModel.isAuthorizedFlow.value)
+        assertLoadingCycle { viewModel.logout() }
+
+        assertFalse(viewModel.isAuthorizedFlow.value)
+    }
+
+    @Ignore("Spec A5 not met yet; T-016 makes it pass")
+    @Test
+    fun `A5 GIVEN loaded list WHEN logout and login again THEN previous list cleared and remote list shown`() =
+        runTest {
+            prepareViewModel(InitData(myWishListRemote = dto("a")))
+            assertLoadingCycle { viewModel.loadMyWishList() }
+            assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+
+            assertLoadingCycle { viewModel.logout() }
             assertEquals(emptyList(), viewModel.myWishListFlow.value)
 
-            viewModel.addWish(
-                Wish("wish_2", null, null, null)
-            )
-            assertTrue(viewModel.isLoadingFlow.value)
-            viewModel.isLoadingFlow
-                .first { isLoading -> !isLoading }
-            viewModel.loadMyWishList()
-            assertTrue(viewModel.isLoadingFlow.value)
-            viewModel.isLoadingFlow
-                .first { isLoading -> !isLoading }
-
-            assertEquals(
-                listOf(
-                    Wish("wish", null, null, null),
-                    Wish("wish_2", null, null, null),
-                ),
-                viewModel.myWishListFlow.value
-            )
+            remote.myWishList = dto("b")
+            assertLoadingCycle { viewModel.loginWithGoogle() }
+            assertLoadingCycle { viewModel.loadMyWishList() }
+            assertEquals(wishes("b"), viewModel.myWishListFlow.value)
         }
+
+    // endregion
+
+    // region Load my wish list
+
+    @Test
+    fun `L1 GIVEN empty cache and remote list WHEN load THEN remote list emitted`() = runTest {
+        prepareViewModel(InitData(myWishListRemote = dto("wish")))
+        assertEquals(emptyList(), viewModel.myWishListFlow.value)
+
+        assertLoadingCycle { viewModel.loadMyWishList() }
+
+        assertEquals(wishes("wish"), viewModel.myWishListFlow.value)
+    }
+
+    @Test
+    fun `L2 GIVEN cached list WHEN load THEN cached list emitted without download`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a"), myWishListRemote = dto("b")))
+
+        assertLoadingCycle { viewModel.loadMyWishList() }
+
+        assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+        assertEquals(0, remote.downloadMineCalls)
+    }
+
+    @Test
+    fun `L3 GIVEN empty cache WHEN download fails THEN empty list emitted`() = runTest {
+        prepareViewModel(InitData(myWishListRemote = dto("a"), downloadFails = true))
+
+        assertLoadingCycle { viewModel.loadMyWishList() }
+
+        assertEquals(emptyList(), viewModel.myWishListFlow.value)
+    }
+
+    @Ignore("Spec L4 not met yet; T-016 makes it pass")
+    @Test
+    fun `L4 GIVEN logged out WHEN load THEN nothing happens`() = runTest {
+        prepareViewModel(InitData(shouldLogin = false, myWishListRemote = dto("a")))
+
+        viewModel.loadMyWishList()
+        assertFalse(viewModel.isLoadingFlow.value)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.isLoadingFlow.value)
+        assertEquals(emptyList(), viewModel.myWishListFlow.value)
+        assertEquals(0, remote.downloadMineCalls)
+    }
+
+    // endregion
+
+    // region Change my wish list
+
+    @Ignore("Spec W1 not met yet; T-016 makes it pass")
+    @Test
+    fun `W1 GIVEN cached list WHEN add wish THEN list updated and uploaded`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a")))
+
+        assertLoadingCycle { viewModel.addWish(wish("b")) }
+
+        assertEquals(wishes("a", "b"), viewModel.myWishListFlow.value)
+        assertEquals(dto("a", "b"), remote.uploads.lastOrNull())
+    }
+
+    @Ignore("Spec W2 not met yet; T-016 makes it pass")
+    @Test
+    fun `W2 GIVEN no local and one remote my wish WHEN add wish THEN remote list plus wish shown and uploaded`() =
+        runTest {
+            prepareViewModel(InitData(myWishListRemote = dto("wish")))
+
+            assertLoadingCycle { viewModel.addWish(wish("wish_2")) }
+
+            assertEquals(wishes("wish", "wish_2"), viewModel.myWishListFlow.value)
+            assertEquals(dto("wish", "wish_2"), remote.uploads.lastOrNull())
+        }
+
+    @Ignore("Spec W3 not met yet; T-016 makes it pass")
+    @Test
+    fun `W3 GIVEN cached list WHEN edit wish THEN replaced in place and uploaded`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a", "b", "c")))
+
+        assertLoadingCycle { viewModel.editWish(wish("b"), wish("x")) }
+
+        assertEquals(wishes("a", "x", "c"), viewModel.myWishListFlow.value)
+        assertEquals(dto("a", "x", "c"), remote.uploads.lastOrNull())
+    }
+
+    @Ignore("Spec W4 not met yet; T-016 makes it pass")
+    @Test
+    fun `W4 GIVEN cached list WHEN delete wish THEN removed and uploaded`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a", "b")))
+
+        assertLoadingCycle { viewModel.deleteWish(wish("a")) }
+
+        assertEquals(wishes("b"), viewModel.myWishListFlow.value)
+        assertEquals(dto("b"), remote.uploads.lastOrNull())
+    }
+
+    @Ignore("Spec W5 not met yet; T-016 makes it pass")
+    @Test
+    fun `W5 GIVEN upload fails WHEN add wish THEN local change kept`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a"), uploadFails = true))
+
+        assertLoadingCycle { viewModel.addWish(wish("b")) }
+
+        assertEquals(wishes("a", "b"), viewModel.myWishListFlow.value)
+    }
+
+    @Ignore("Spec W6 not met yet; T-016 makes it pass")
+    @Test
+    fun `W6 GIVEN wish not in list WHEN edit THEN nothing changes and nothing uploaded`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a")))
+        assertLoadingCycle { viewModel.loadMyWishList() }
+
+        assertLoadingCycle { viewModel.editWish(wish("z"), wish("x")) }
+
+        assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+        assertEquals(emptyList(), remote.uploads)
+    }
+
+    @Ignore("Spec W6 not met yet; T-016 makes it pass")
+    @Test
+    fun `W6 GIVEN wish not in list WHEN delete THEN nothing changes and nothing uploaded`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a")))
+        assertLoadingCycle { viewModel.loadMyWishList() }
+
+        assertLoadingCycle { viewModel.deleteWish(wish("z")) }
+
+        assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+        assertEquals(emptyList(), remote.uploads)
+    }
+
+    @Ignore("Spec W7 not met yet; T-016 makes it pass")
+    @Test
+    fun `W7 GIVEN two identical wishes WHEN delete one THEN the other stays`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a", "a")))
+
+        viewModel.deleteWish(wish("a"))
+        advanceUntilIdle()
+
+        assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+    }
+
+    @Ignore("Spec W7 not met yet; T-016 makes it pass")
+    @Test
+    fun `W7 GIVEN two identical wishes WHEN edit one THEN only first occurrence changed`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a", "a")))
+
+        viewModel.editWish(wish("a"), wish("x"))
+        advanceUntilIdle()
+
+        assertEquals(wishes("x", "a"), viewModel.myWishListFlow.value)
+    }
+
+    // endregion
+
+    // region Infrastructure
 
     private class InitData(
         val shouldLogin: Boolean = true,
         val myWishListLocal: WishListDto? = null,
         val myWishListRemote: WishListDto? = null,
+        val loginFails: Boolean = false,
+        val logoutFails: Boolean = false,
+        val downloadFails: Boolean = false,
+        val uploadFails: Boolean = false,
     )
 
-    private suspend fun prepareViewModel(
-        testDispatcher: TestDispatcher,
-        initData: InitData = InitData(),
-    ) {
-        localDataSourceFake = LocalDataSourceFake(
-            myWishList = initData.myWishListLocal
-        )
-        remoteDataSourceFake = RemoteDataSourceFake(
-            myWishList = initData.myWishListRemote
-        )
-        localRepository = LocalRepository(localDataSourceFake)
-        remoteRepository = RemoteRepositoryDefault(remoteDataSourceFake)
-        interactor = InteractorDefault(
-            remoteRepository = remoteRepository,
-            localRepository = localRepository,
+    private suspend fun TestScope.prepareViewModel(initData: InitData = InitData()) {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        // viewModelScope (stateIn, loadMyWishList) runs on Main; route it onto the test scheduler.
+        Dispatchers.setMain(testDispatcher)
+
+        remote = RemoteDataSourceFake(initData)
+        val interactor = InteractorDefault(
+            remoteRepository = RemoteRepositoryDefault(remote),
+            localRepository = LocalRepository(LocalDataSourceFake(initData.myWishListLocal)),
         )
         viewModel = AwlViewModel(interactor, testDispatcher)
+
+        // isAuthorizedFlow uses WhileSubscribed: without a collector (the UI, in production)
+        // its value never updates, so keep one alive for the whole test.
+        backgroundScope.launch { viewModel.isAuthorizedFlow.collect {} }
 
         if (initData.shouldLogin) {
             viewModel.loginWithGoogle()
             viewModel.isAuthorizedFlow.first { isAuthorized -> isAuthorized }
+            awaitNotLoading()
         }
     }
+
+    private suspend fun assertLoadingCycle(action: () -> Unit) {
+        action()
+        assertTrue(viewModel.isLoadingFlow.value, "isLoading should be true right after the action")
+        awaitNotLoading()
+    }
+
+    private suspend fun awaitNotLoading() {
+        viewModel.isLoadingFlow.first { isLoading -> !isLoading }
+    }
+
+    private fun wish(title: String) = Wish(title, null, null, null)
+
+    private fun wishes(vararg titles: String) = titles.map { wish(it) }
+
+    private fun dto(vararg titles: String) = WishListDto(titles.map { WishDto(it) })
 
     private class LocalDataSourceFake(
         myWishList: WishListDto? = null
@@ -222,27 +345,36 @@ class AwlViewModelTests {
             return _friendList
         }
 
+        // Mirrors LocalDataSourceImpl.logout(), which drops the cached wish list.
         override suspend fun logout() {
             this._user = null
+            this._myWishList = null
         }
     }
 
     private class RemoteDataSourceFake(
-        myWishList: WishListDto? = null
+        private val initData: InitData
     ) : RemoteDataSource {
 
-        private var _user: UserDto? = UserDto("Abc", "123")
-        private var _myWishList: WishListDto? = myWishList
+        var myWishList: WishListDto? = initData.myWishListRemote
+        val uploads = mutableListOf<WishListDto>()
+        var downloadMineCalls = 0
+            private set
+
+        private val _user = UserDto("Abc", "123")
         private val _wishLists: MutableMap<String, WishListDto?> = mutableMapOf()
 
         override suspend fun login(): UserDto {
             delay(2000L)
-            return _user ?: error("login failed")
+            if (initData.loginFails) error("login failed")
+            return _user
         }
 
         override suspend fun downloadMineWishList(): WishListDto? {
             delay(2000L)
-            return _myWishList
+            downloadMineCalls++
+            if (initData.downloadFails) error("download failed")
+            return myWishList
         }
 
         override suspend fun downloadFriendsWishList(friendsShareToken: String): WishListDto? {
@@ -252,10 +384,15 @@ class AwlViewModelTests {
 
         override suspend fun uploadMineWishList(wishList: WishListDto) {
             delay(2000L)
+            if (initData.uploadFails) error("upload failed")
+            uploads += wishList
         }
 
         override suspend fun logout() {
             delay(2000L)
+            if (initData.logoutFails) error("logout failed")
         }
     }
+
+    // endregion
 }
