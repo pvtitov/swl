@@ -257,7 +257,7 @@ Acceptance: `grep -rn "arcelize" app gradle` finds nothing; global gate passes.
 - Assignee: agent
 - Depends on: -
 
-Known since before the backlog ("Current sync gap" in CLAUDE.md): `addWish`, `editWish` and
+Known since before the backlog: `addWish`, `editWish` and
 `deleteWish` in `InteractorDefault` only rewrite the in-memory local cache.
 `RemoteRepository.upload(wishList)` (→ `RemoteDataSource.uploadMineWishList` →
 `GoogleDriveRepository.upload`) exists but nothing calls it. So every change is lost when the
@@ -273,7 +273,7 @@ Behaviour to implement (block if the code shows one of these can't hold):
 - no attempt to merge edits from several devices: the latest upload wins. Record this as a
   known limitation in the artefact.
 
-Update the "Current sync gap" paragraph in `CLAUDE.md` to describe the new behaviour.
+Update the `InteractorDefault` description in `CLAUDE.md` ("Architecture") to describe the upload behaviour.
 
 Acceptance:
 - `AwlViewModelTests` (or interactor tests with the same data-source fakes) show that after
@@ -404,15 +404,14 @@ current code, so the v1.2 merge `@Ignore`d them with the reason
   previous user's list;
 - L4: `loadMyWishList()` sets `isLoading = true` while logged out and never resets it. It
   collects `isAuthorizedFlow` forever, and the `delay`/`joinAll()` after `collect { }` is dead
-  code (a CLAUDE.md "Known gap"; remove it as part of the fix);
+  code (remove it as part of the fix);
 - W1–W7: add/edit/delete don't update `myWishListFlow` without a reload, edit/delete have no
   loading cycle, nothing is uploaded (T-015), and the duplicate-wish rule (first occurrence
   only) isn't met.
 
 Remove every `@Ignore` that names T-016 and make the production code satisfy the spec.
 Don't change the spec or the assertions; if a requirement turns out to be wrong or
-impossible, block and ask. Remove the dead-code and sync-gap bullets from "Known gaps" in
-`CLAUDE.md` once they are fixed.
+impossible, block and ask.
 
 Acceptance:
 - no `@Ignore` referring to T-016 remains, and all `AwlViewModelTests` pass;
@@ -440,7 +439,7 @@ Acceptance:
 - new `AwlViewModelTests` (data-source fakes) show friends and their wish lists emitted,
   index-aligned, and a failed download of one friend's list not hiding the others. They fail
   before the change;
-- global gate passes. Remove the friends bullet from "Known gaps" in `CLAUDE.md`.
+- global gate passes.
 
 ### T-018: Show the signed-in user's avatar
 - Status: proposed
@@ -456,4 +455,4 @@ which is a separate repo and needs a human).
 Acceptance:
 - after a successful login `avatarUrlFlow` emits the URL from the sign-in result, covered by
   an `AwlViewModelTests` test with the data-source fakes;
-- global gate passes. Remove the avatar bullet from "Known gaps" in `CLAUDE.md`.
+- global gate passes.

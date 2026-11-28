@@ -59,16 +59,9 @@ UI (Compose)  →  AwlViewModel  →  Interactor  →  Local/RemoteRepository (d
 - Mockito, mockito-kotlin and MockK are on the test classpath but unused.
 - `androidTest` only holds the stock `ExampleInstrumentedTest`.
 
-## Known gaps
-
-- **Current sync gap**: wish add/edit/delete never call `RemoteRepository.upload()`, so changes stay in the in-memory cache and never reach Drive (T-015).
-- Nothing populates `friendListFlow` or `wishListByFriendFlow` (T-017). `saveFriend` creates `User(id = "")` (no share token), and `LocalDataSourceImpl.addFriend` is a no-op while the friend list is `null` (T-007).
-- `Profile.avatarUrl` is always `null` (T-018).
-- In `AwlViewModel.loadMyWishList`, the code after `collect { }` (`delay`/`joinAll()`) is effectively dead (T-016).
-
 ## Repository hygiene
 
-- `app/release/app-release.aab` **is tracked** (added in `bf58803`). Don't add more build outputs.
+- Build outputs (`*.aab`, `*.apk`, `app/release/`) are gitignored. Don't commit them; the old `app/release/app-release.aab` (added in `bf58803`) is still in history.
 
 - `private/` (gitignored) holds release signing artifacts, built `.aab`/`.apk` files, and internal planning/privacy-policy notes. Never stage anything from it.
 - An earlier, abandoned rewrite of the sharing layer (`protocol/`: `ShareProtocol`, `SharingManager`, `SigningManager`, …) was deleted; commit `a79c874` ("protocol in progress. might not compile") has the last copy.

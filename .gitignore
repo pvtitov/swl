@@ -19,3 +19,8 @@ private/
 # agent loop
 .agent-logs/
 .agent-stop
+
+# build outputs
+*.aab
+*.apk
+app/release/
