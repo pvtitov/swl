@@ -456,3 +456,56 @@ Acceptance:
 - after a successful login `avatarUrlFlow` emits the URL from the sign-in result, covered by
   an `AwlViewModelTests` test with the data-source fakes;
 - global gate passes.
+
+### T-019: Migrate the project to Kotlin Multiplatform (shared domain + data)
+- Status: proposed
+- Assignee: agent
+- Depends on: -
+
+High priority (added by the human on 2026-11-29). Move the platform-independent code into a
+new Kotlin Multiplatform module so it can later back an iOS app. This task covers **only the
+shared module**: the Compose UI, `AwlViewModel`, navigation and `MainActivity` stay in `app`.
+Porting the UI to Compose Multiplatform and creating an iOS app are separate follow-ups
+(propose them as tasks; don't do them here).
+
+Scope:
+- add a `shared` module (`com.github.pvtitov.simplewishlist.shared` or similar) with
+  `androidTarget()` plus `iosArm64()`/`iosSimulatorArm64()`/`iosX64()` targets. Use the
+  KMP Android library plugin that matches the current AGP (8.12.3) — don't upgrade AGP
+  here (that is T-006). Add every new plugin/library through `gradle/libs.versions.toml`;
+- write the new module's build script in Kotlin DSL (`build.gradle.kts`). If mixing it
+  with the existing Groovy scripts causes problems, converting `settings.gradle`,
+  `build.gradle` and `app/build.gradle` to `.kts` is in scope; otherwise leave them and
+  propose the conversion as a separate task;
+- move to `commonMain`: `domain/` (models, `Status`, repository interfaces,
+  `InteractorDefault`), `data/model` DTOs, `data/mapper`, `data/repository`
+  (incl. `runCatchingCancellable`) and `LocalDataSourceImpl`. Replace JVM-only APIs
+  (`java.util.concurrent` atomics, `ConcurrentHashMap`, `android.util.Log`) with
+  multiplatform equivalents (e.g. `kotlinx.coroutines.sync.Mutex`, atomicfu, or a
+  `Logger` interface with platform implementations);
+- `noserver` (`GoogleDriveRepository`) is Android-only, so `RemoteDataSourceDefault` stays
+  Android-side (`androidMain` or `app`) behind the existing `RemoteDataSource` interface in
+  common code. No iOS remote implementation in this task;
+- keep `DI` wiring by hand, including the test-shadow trick (see `CLAUDE.md`), or replace it
+  with something equally simple if the move breaks it; document whatever you choose;
+- move the interactor/data-layer tests that don't need Android to `commonTest`;
+  `AwlViewModelTests` and `ScreenBackStackTests` stay in `app` and keep passing unchanged;
+- no behaviour changes, no on-Drive format changes (`wishlist_2.awl` must serialize
+  byte-identically), no unrelated dependency upgrades;
+- update `CLAUDE.md` (overview, build system, architecture, tests). The agent can't write
+  `.github/`, so put the `ci.yml` change needed to run the `shared` checks in the artefact
+  for a human to apply.
+
+Block (with options) in triage if: the KMP Android library plugin can't work with AGP
+8.12.3, the iOS targets can't be configured or compiled in the loop's environment (if
+iOS compilation needs Xcode and the environment lacks it, say so and ask whether to keep
+the iOS targets declared but unverified), or the move would require changing `noserver`.
+
+Acceptance:
+- `./gradlew :shared:allTests` (or the JVM/Android test task for `shared` plus
+  `:shared:compileKotlinIosSimulatorArm64` if iOS tests can't run) exits 0;
+- `grep -rn "import android\.\|import java\.util\.concurrent" shared/src/commonMain` finds
+  nothing;
+- no `@Ignore` added and no test deleted (moved tests are listed in the artefact);
+- the global gate passes, and the `shared` checks above pass too;
+- the artefact contains the proposed `ci.yml` diff.
