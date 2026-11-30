@@ -151,7 +151,9 @@ and say why. Keep the diff minimal.
   other than the `Status`/`Blocker` lines. The loop rejects any change to an
   existing `## Task` section and any other removed line in `BACKLOG.md`.
 - In the loop, Bash runs in a sandbox (network limited to Google/Maven/Gradle
-  hosts; no writes to `.claude/`, `scripts/`, `.github/`, `private/`), and a
+  hosts; no writes to `.claude/`, `scripts/`, `.github/`, `private/`; no reads
+  of credentials, `~/.gradle` or other checkouts' secrets; Kotlin compiles
+  in-process, without a daemon), and a
   hook blocks bulk `git add`, history-changing git commands, `find -exec`
   and recursive `rm`. If one blocks you, don't work around it: treat it as a
   blocker.

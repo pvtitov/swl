@@ -8,8 +8,13 @@
 # result against git and BACKLOG.md, re-runs the gate itself, and (for DONE)
 # has a second, read-only session review the diff. Any mismatch stops the loop.
 #
+# Every Gradle run the script makes itself (the gate) runs under Anthropic's
+# sandbox runtime, srt, with the same limits as the agent: it executes build
+# scripts the agent may have written. Install it once, pinned:
+#   npm install -g @anthropic-ai/sandbox-runtime@0.0.83
+#
 # Usage:  scripts/agent-loop.sh [max_iterations]   (default 5)
-#         scripts/agent-loop.sh settings           (print the generated agent settings)
+#         scripts/agent-loop.sh settings           (print the generated agent and gate settings)
 # Graceful stop: touch .agent-stop   (checked between iterations)
 #
 # Env:
@@ -30,17 +35,22 @@ MAX_TURNS="${AGENT_MAX_TURNS:-150}"
 TASK_TIMEOUT="${AGENT_TASK_TIMEOUT:-60m}"
 BUDGET="${AGENT_BUDGET_USD:-15}"
 REVIEW_BUDGET="${AGENT_REVIEW_BUDGET_USD:-3}"
-# A separate Gradle home keeps agent-written build logic away from your own
-# caches and daemons: a daemon started outside the sandbox (e.g. by Android
-# Studio) would otherwise run agent builds unsandboxed.
+# A sandboxed `./gradlew` is only a client: it hands the build to a running
+# daemon over localhost, and the build runs wherever that daemon was started.
+# So agent builds get their own Gradle home (your Android Studio daemons live in
+# ~/.gradle), the script never leaves a daemon of its own there (--no-daemon,
+# kill_agent_daemons), and Kotlin compiles in-process, because Kotlin daemons
+# are found through one directory shared by every Gradle home.
 export GRADLE_USER_HOME="${AGENT_GRADLE_USER_HOME:-$HOME/.gradle-agent}"
-GATE=(./gradlew :app:testDebugUnitTest assembleDebug lint)
+KOTLIN_DAEMON_DIR="$HOME/Library/Application Support/kotlin"
+GATE=(./gradlew --no-daemon :app:testDebugUnitTest assembleDebug lint)
 LOG_DIR=".agent-logs"
 AGENT_DIR="$ROOT/scripts/agent"
 
 die() { echo "agent-loop: $*" >&2; exit 1; }
 
 for tool in claude jq git; do command -v "$tool" >/dev/null || die "$tool not found"; done
+command -v srt >/dev/null || die "srt not found (npm install -g @anthropic-ai/sandbox-runtime@0.0.83)"
 if command -v timeout >/dev/null; then TIMEOUT_CMD=(timeout "$TASK_TIMEOUT")
 elif command -v gtimeout >/dev/null; then TIMEOUT_CMD=(gtimeout "$TASK_TIMEOUT")
 else die "timeout/gtimeout not found (brew install coreutils)"; fi
@@ -48,50 +58,93 @@ else die "timeout/gtimeout not found (brew install coreutils)"; fi
 # Lives outside the repo, and the sandbox denies writes to it, so the agent
 # can't loosen its own settings mid-session.
 SETTINGS_DIR="$(mktemp -d)"
-trap 'rm -rf "$SETTINGS_DIR"' EXIT
+# The only writable temp dirs of the agent and the gate (separate, so the agent
+# can't plant files the gate picks up). Java on macOS ignores $TMPDIR and asks
+# the OS, so java.io.tmpdir is set too; srt and Claude Code's sandbox keep an
+# inherited JAVA_TOOL_OPTIONS when they add their proxy agent to it.
+AGENT_TMP="$(mktemp -d)"
+GATE_TMP="$(mktemp -d)"
+trap 'rm -rf "$SETTINGS_DIR" "$AGENT_TMP" "$GATE_TMP"' EXIT
 SETTINGS="$SETTINGS_DIR/settings.json"
+GATE_SETTINGS="$SETTINGS_DIR/gate-srt.json"
+
+# The sandbox allows reads everywhere unless denied. Credentials, your own Gradle
+# home, and the secrets of the other checkouts of this repo (a release keystore
+# in ../wishlist/private, say) have no business in an agent build. This
+# checkout's local.properties stays readable: the build reads it.
+secret_paths() {
+  printf '%s\n' "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.aws" "$HOME/.config/gcloud" "$HOME/.config/gh" \
+    "$HOME/.netrc" "$HOME/.git-credentials" "$HOME/.gradle" "$HOME/.claude" "$HOME/.claude.json" \
+    "$HOME/Library/Keychains" "$KOTLIN_DAEMON_DIR" "$ROOT/private"
+  git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt; do
+    [[ "$wt" == "$ROOT" ]] || printf '%s\n' "$wt/private" "$wt/local.properties"
+  done
+}
+SECRETS="$(secret_paths | jq -R . | jq -s .)"
+DOMAINS='["dl.google.com", "maven.google.com", "repo.maven.apache.org", "repo1.maven.org",
+  "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
+  "downloads.gradle.org", "jitpack.io"]'
+DENY_WRITE="$(jq -n --arg root "$ROOT" --arg settingsdir "$SETTINGS_DIR" --arg kotlin "$KOTLIN_DAEMON_DIR" \
+  --arg props "$GRADLE_USER_HOME/gradle.properties" \
+  '[$settingsdir, $props, $kotlin, "\($root)/.claude", "\($root)/scripts", "\($root)/.github", "\($root)/private"]')"
+WRITE_CACHES="$(jq -n --arg gradle "$GRADLE_USER_HOME" --arg home "$HOME" \
+  '[$gradle, "\($home)/.android", "\($home)/.kotlin", "\($home)/.m2"]')"
+
+# Read from here by every build in the agent's Gradle home, and write-protected
+# (DENY_WRITE) so the agent can't switch it back.
+mkdir -p "$GRADLE_USER_HOME"
+printf '%s\n' "# Written by scripts/agent-loop.sh: no Kotlin daemon, see KOTLIN_DAEMON_DIR there." \
+  "kotlin.compiler.execution.strategy=in-process" > "$GRADLE_USER_HOME/gradle.properties"
 
 jq -n \
   --arg root "$ROOT" \
   --arg gitdir "$(git rev-parse --path-format=absolute --git-common-dir)" \
   --arg gradle "$GRADLE_USER_HOME" \
-  --arg settingsdir "$SETTINGS_DIR" \
+  --arg tmp "$AGENT_TMP" \
   --arg guard "$AGENT_DIR/guard-bash.sh" \
+  --argjson secrets "$SECRETS" \
+  --argjson domains "$DOMAINS" \
+  --argjson denywrite "$DENY_WRITE" \
+  --argjson caches "$WRITE_CACHES" \
   '{
-    env: { GRADLE_USER_HOME: $gradle },
+    env: { GRADLE_USER_HOME: $gradle, TMPDIR: $tmp, JAVA_TOOL_OPTIONS: "-Djava.io.tmpdir=\($tmp)" },
     permissions: {
-      deny: [
+      deny: ([
         "Edit(/\($root)/.claude/**)", "Edit(/\($root)/scripts/**)", "Edit(/\($root)/.github/**)",
-        "Edit(/\($root)/private/**)", "Read(/\($root)/private/**)", "Edit(/\($root)/local.properties)",
+        "Edit(/\($root)/private/**)", "Edit(/\($root)/local.properties)",
         "WebSearch"
-      ]
+      ] + [$secrets[] | "Read(/\(.))", "Read(/\(.)/**)"])
     },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
-      network: {
-        strictAllowlist: true,
-        allowLocalBinding: true,
-        allowedDomains: [
-          "dl.google.com", "maven.google.com", "repo.maven.apache.org", "repo1.maven.org",
-          "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
-          "downloads.gradle.org", "jitpack.io"
-        ]
-      },
-      filesystem: {
-        allowWrite: [$gitdir, $gradle, "~/.android", "~/.kotlin", "~/.m2"],
-        denyWrite: [$settingsdir, "\($root)/.claude", "\($root)/scripts", "\($root)/.github", "\($root)/private"],
-        denyRead: ["\($root)/private"]
-      }
+      network: { strictAllowlist: true, allowLocalBinding: true, allowedDomains: $domains },
+      filesystem: { allowWrite: ([$gitdir, $tmp] + $caches), denyWrite: $denywrite, denyRead: $secrets }
     },
     hooks: {
       PreToolUse: [ { matcher: "Bash", hooks: [ { type: "command", command: $guard } ] } ]
     }
   }' > "$SETTINGS"
 
-if [[ "${1:-}" == settings ]]; then cat "$SETTINGS"; exit 0; fi
+# The gate gets the agent's limits minus git: it only builds.
+jq -n \
+  --arg root "$ROOT" \
+  --arg tmp "$GATE_TMP" \
+  --argjson secrets "$SECRETS" \
+  --argjson domains "$DOMAINS" \
+  --argjson denywrite "$DENY_WRITE" \
+  --argjson caches "$WRITE_CACHES" \
+  '{
+    network: { allowedDomains: $domains, deniedDomains: [], strictAllowlist: true, allowLocalBinding: true },
+    filesystem: { allowWrite: ([$root, $tmp] + $caches), denyWrite: $denywrite, denyRead: $secrets }
+  }' > "$GATE_SETTINGS"
+
+if [[ "${1:-}" == settings ]]; then
+  jq -n --slurpfile agent "$SETTINGS" --slurpfile gate "$GATE_SETTINGS" '{agent: $agent[0], gate_srt: $gate[0]}'
+  exit 0
+fi
 MAX_ITER="${1:-5}"
 [[ "$MAX_ITER" =~ ^[0-9]+$ ]] || die "usage: scripts/agent-loop.sh [max_iterations] | settings"
 
@@ -114,17 +167,38 @@ task_section() { awk '/^## Task$/ { in_task = 1; next } in_task && /^## / { exit
 
 other_refs() { git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/$branch " || true; }
 
+# Matched on the classpath, so it catches every Gradle version's daemon (the
+# agent may change the wrapper) and leaves daemons of your own Gradle home alone.
+agent_daemons() { pgrep -f "${GRADLE_USER_HOME}/.*(GradleDaemon|KotlinCompileDaemon)" || true; }
+
+kill_agent_daemons() {
+  local pids n
+  pids="$(agent_daemons)"
+  [[ -n "$pids" ]] || return 0
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  for ((n = 0; n < 20; n++)); do [[ -z "$(agent_daemons)" ]] && return 0; sleep 0.5; done
+  # shellcheck disable=SC2086
+  kill -9 $(agent_daemons) 2>/dev/null || true
+  sleep 1
+  [[ -z "$(agent_daemons)" ]] || die "can't stop the daemons in $GRADLE_USER_HOME: $(agent_daemons | tr '\n' ' ')"
+}
+
 run_gate() {
   local log="$1"
-  echo "agent-loop: gate: ${GATE[*]} (log: $log)"
-  "${GATE[@]}" >"$log" 2>&1 || die "gate failed, see $log"
+  echo "agent-loop: gate (srt): ${GATE[*]} (log: $log)"
+  TMPDIR="$GATE_TMP" JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$GATE_TMP" \
+    srt --settings "$GATE_SETTINGS" -- "${GATE[@]}" >"$log" 2>&1 || die "gate failed, see $log"
+  kill_agent_daemons
 }
 
 result_of() { jq -s 'map(select(.type == "result")) | last // {}' "$1"; }
 
-# A red baseline would make every task fail for reasons it didn't cause. This
-# also warms the agent's Gradle home outside the sandbox (wrapper + deps).
+# A red baseline would make every task fail for reasons it didn't cause. The
+# first one also fills the agent's Gradle home (wrapper + deps), through the
+# same network allowlist the agent gets.
 [[ -z "$(git status --porcelain)" ]] || die "working tree is dirty; resolve it before (re)starting the loop"
+kill_agent_daemons
 run_gate "$LOG_DIR/$(date +%Y%m%d-%H%M%S)-baseline-gate.log"
 
 for ((i = 1; i <= MAX_ITER; i++)); do
@@ -137,6 +211,7 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   log="$LOG_DIR/$stamp-iter$i.jsonl"
   echo "agent-loop: iteration $i/$MAX_ITER on '$branch' (follow: tail -f $log | jq -c 'select(.type==\"assistant\") | .message.content[]? | {type, name, text}')"
 
+  kill_agent_daemons
   set +e
   "${TIMEOUT_CMD[@]}" claude -p "/backlog-task" \
       --settings "$SETTINGS" \
@@ -149,6 +224,7 @@ for ((i = 1; i <= MAX_ITER; i++)); do
       </dev/null >"$log" 2>"$log.stderr"
   rc=$?
   set -e
+  kill_agent_daemons
 
   res="$(result_of "$log")"
   echo "agent-loop: exit=$rc subtype=$(jq -r '.subtype // "none"' <<<"$res") cost=\$$(jq -r '.total_cost_usd // 0' <<<"$res") turns=$(jq -r '.num_turns // 0' <<<"$res") session=$(jq -r '.session_id // "?"' <<<"$res")"
@@ -201,8 +277,6 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   ignored="$(git diff "$base"..HEAD -- app/src/test app/src/androidTest | grep -E '^\+.*@(Ignore|Disabled)\b' || true)"
   [[ -z "$ignored" ]] || die "agent added @Ignore/@Disabled to tests:"$'\n'"$ignored"
 
-  # Runs outside the sandbox, on agent-written build scripts. The checks above
-  # and the reviewer run first; CI is the fully isolated version of this gate.
   run_gate "$LOG_DIR/$stamp-iter$i-gate.log"
 
   if [[ "${AGENT_REVIEW:-1}" != 0 ]]; then

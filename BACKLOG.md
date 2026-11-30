@@ -44,6 +44,11 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Assignee: agent
 - Depends on: -
 
+### [T-020](backlog/T-020.md): Keep agent builds inside the sandbox
+- Status: done
+- Assignee: human
+- Depends on: -
+
 ### [T-009](backlog/T-009.md): Fail the build when the Google keys are missing
 - Status: todo
 - Assignee: agent
