@@ -40,7 +40,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Depends on: -
 
 ### [T-008](backlog/T-008.md): Keep the current screen when the activity is recreated
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: -
 

@@ -58,6 +58,33 @@ class ScreenBackStackTests {
     }
 
     @Test
+    fun `WHEN authorized on Login THEN MyWishes is opened`() {
+        val (entries, navigation) = backStackOf(Screen.Login)
+
+        navigation.onAuthorizationChanged(isAuthorized = true)
+
+        assertEquals(listOf<NavKey>(Screen.MyWishes), entries)
+    }
+
+    @Test
+    fun `WHEN authorized on MyWish over MyWishes THEN the back stack is unchanged`() {
+        val (entries, navigation) = backStackOf(Screen.MyWishes, Screen.MyWish(0))
+
+        navigation.onAuthorizationChanged(isAuthorized = true)
+
+        assertEquals(listOf<NavKey>(Screen.MyWishes, Screen.MyWish(0)), entries)
+    }
+
+    @Test
+    fun `WHEN not authorized on MyWish THEN Login is opened`() {
+        val (entries, navigation) = backStackOf(Screen.MyWishes, Screen.MyWish(0))
+
+        navigation.onAuthorizationChanged(isAuthorized = false)
+
+        assertEquals(listOf<NavKey>(Screen.Login), entries)
+    }
+
+    @Test
     fun `back arrow is available only on detail screens with history`() {
         val withArrow = listOf(
             Screen.Wishes(0),

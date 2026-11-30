@@ -47,6 +47,19 @@ class ScreenBackStack(private val entries: MutableList<NavKey>) {
         entries.add(screen)
     }
 
+    /**
+     * Redirects only when the auth state disagrees with the current screen. The caller re-runs
+     * this on every activity recreation with an unchanged auth state, and the restored back
+     * stack must survive that.
+     */
+    fun onAuthorizationChanged(isAuthorized: Boolean) {
+        val isOnLogin = current is Screen.Login
+        when {
+            isAuthorized && isOnLogin -> open(Screen.MyWishes)
+            !isAuthorized && !isOnLogin -> open(Screen.Login)
+        }
+    }
+
     fun back() {
         if (entries.size > 1) entries.removeAt(entries.lastIndex)
     }

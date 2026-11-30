@@ -77,9 +77,8 @@ fun NavigationComposable(
     val wishListByFriend by viewModel.wishListByFriendFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(isAuthorized) {
-        val screen = if (isAuthorized) Screen.MyWishes else Screen.Login
-        logger.debug(TAG, "isAuthorized = $isAuthorized, open screen $screen")
-        navigation.open(screen)
+        logger.debug(TAG, "isAuthorized = $isAuthorized on screen ${navigation.current}")
+        navigation.onAuthorizationChanged(isAuthorized)
     }
 
     AwlTheme {
