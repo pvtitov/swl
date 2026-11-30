@@ -83,12 +83,14 @@ class AwlViewModelTests {
     }
 
     @Test
-    fun `A4 GIVEN logged in WHEN remote logout fails THEN logged out anyway`() = runTest {
-        prepareViewModel(InitData(logoutFails = true))
+    fun `A4 GIVEN logged in WHEN remote logout fails THEN still logged in with local data`() = runTest {
+        prepareViewModel(InitData(myWishListLocal = dto("a"), logoutFails = true))
+        assertLoadingCycle { viewModel.loadMyWishList() }
 
         assertLoadingCycle { viewModel.logout() }
 
-        assertFalse(viewModel.isAuthorizedFlow.value)
+        assertTrue(viewModel.isAuthorizedFlow.value)
+        assertEquals(wishes("a"), viewModel.myWishListFlow.value)
     }
 
     @Ignore("Spec A5 not met yet; T-016 makes it pass")
@@ -135,6 +137,38 @@ class AwlViewModelTests {
             assertLoadingCycle { viewModel.loadMyWishList() }
             assertEquals(wishes("a"), viewModel.myWishListFlow.value)
             assertEquals(0, remote.calls)
+        }
+
+    @Test
+    fun `S2 GIVEN signed in with local data WHEN logout succeeds and process restarts THEN not authorized and no data`() =
+        runTest {
+            val storage = File(tempFolder.root, "local_cache.json")
+            prepareViewModel(InitData(myWishListRemote = dto(), localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            assertLoadingCycle { viewModel.addWish(wish("a")) }
+            assertLoadingCycle { viewModel.logout() }
+
+            prepareViewModel(InitData(shouldLogin = false, localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            advanceUntilIdle()
+
+            assertEquals(false, viewModel.authorizationStateFlow.value)
+            assertFalse(viewModel.isAuthorizedFlow.value)
+            assertEquals(emptyList(), viewModel.myWishListFlow.value)
+        }
+
+    @Test
+    fun `S3 GIVEN signed in with local data WHEN remote logout fails and process restarts THEN still signed in with data`() =
+        runTest {
+            val storage = File(tempFolder.root, "local_cache.json")
+            prepareViewModel(InitData(myWishListRemote = dto(), logoutFails = true, localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            assertLoadingCycle { viewModel.addWish(wish("a")) }
+            assertLoadingCycle { viewModel.logout() }
+            assertTrue(viewModel.isAuthorizedFlow.value)
+
+            prepareViewModel(InitData(shouldLogin = false, localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            advanceUntilIdle()
+
+            assertEquals(true, viewModel.authorizationStateFlow.value)
+            assertEquals(wishes("a"), viewModel.myWishListFlow.value)
         }
 
     // endregion

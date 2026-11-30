@@ -115,8 +115,14 @@ class AwlViewModel(
         logger.debug(TAG, "logout()")
         _isLoadingFlow.value = true
         viewModelScope.launch(defaultContext) {
-            interactor.logout()
-            _profileFlow.value = null
+            // On failure the interactor keeps the persisted session, so staying signed in here
+            // keeps the UI consistent with what the next process start will restore.
+            val result = interactor.logout()
+            if (result is Status.Success) {
+                _profileFlow.value = null
+            } else {
+                logger.debug(TAG, "log out failed, result = $result")
+            }
             _isLoadingFlow.value = false
         }
     }
