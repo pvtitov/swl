@@ -60,7 +60,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Depends on: -
 
 ### [T-010](backlog/T-010.md): Remove the unused kotlin-parcelize plugin
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: -
 
