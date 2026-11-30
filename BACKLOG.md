@@ -89,7 +89,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Assignee: agent
 - Depends on: T-007, T-013
 
-### [T-016](backlog/T-016.md): Make AwlViewModel meet its requirements spec
+### [T-016](backlog/T-016.md): Make AwlViewModel pass its ignored requirement tests
 - Status: proposed
 - Assignee: agent
 - Depends on: T-015

@@ -34,8 +34,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Requirement IDs in test names refer to docs/requirements/AwlViewModel.md.
- * Tests describe desired behaviour; some are expected to fail until production code catches up.
+ * These tests are the specification of AwlViewModel's behaviour: auth (A), session restore after
+ * a restart (S), loading my wish list (L), changing it (W) and adding a friend (F). Each name
+ * starts with its requirement ID. Tests the code doesn't satisfy yet are `@Ignore`d with the
+ * backlog task that will make them pass.
+ *
+ * "Loading cycle": `isLoadingFlow` is `true` synchronously when an action is called and `false`
+ * once it finishes, whether it succeeds or fails.
+ *
+ * Decided but deliberately not tested: login/logout failures are silent because there is no
+ * error flow (if one is added, A2 and A4 must assert the emitted error); add/edit/delete while
+ * logged out and blank titles are unspecified.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AwlViewModelTests {
