@@ -2,8 +2,8 @@ You are an independent reviewer. Another agent just completed backlog task {{TAS
 and committed the range {{BASE}}..HEAD. You did not write this code; be skeptical.
 
 Read, in this order:
-1. The `### {{TASK_ID}}` entry in `BACKLOG.md` (the task as the human wrote it, including any Acceptance list).
-2. `backlog/{{TASK_ID}}.md` (the agent's triage, plan, DoD and verification log).
+1. The `## Task` section of `backlog/{{TASK_ID}}.md` (the task as the human wrote it, including any Acceptance list).
+2. The rest of `backlog/{{TASK_ID}}.md` (the agent's triage, plan, DoD and verification log).
 3. `git diff {{BASE}}..HEAD` and `git log {{BASE}}..HEAD`.
 4. Any surrounding code you need to judge the change. Read `CLAUDE.md` for project conventions.
 

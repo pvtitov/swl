@@ -9,7 +9,9 @@ You process **exactly one** task per invocation, then stop. The outer loop
 (`scripts/agent-loop.sh`) starts a fresh session for the next task, so you
 start with a clean context every time.
 
-Read `BACKLOG.md` (format and rules are at its top) and `CLAUDE.md` first.
+Read `backlog/README.md` (backlog format and rules), `BACKLOG.md` (the task index) and
+`CLAUDE.md` first. A task's description and Acceptance list are the `## Task` section of
+`backlog/<ID>.md`.
 
 ## Stage 0: Pick the task
 
@@ -19,13 +21,15 @@ Read `BACKLOG.md` (format and rules are at its top) and `CLAUDE.md` first.
 2. Choose the **first** task in `BACKLOG.md`, from top to bottom, with
    `Status: todo` and `Assignee: agent` whose every `Depends on` task is `done`.
 3. If no such task exists, finish with result `NO_TASKS` and stop.
-4. Set the task to `Status: in-progress` and create its artefact file
-   `backlog/<ID>.md` from `backlog/_TEMPLATE.md`. From here on, write every
-   stage's outcome into that file **as you go**, not at the end.
-5. **Re-run of a previously blocked task:** if `backlog/<ID>.md` already
-   exists, don't overwrite it. Read its *Blocker* section and the task's
-   current text in `BACKLOG.md`: the human's answer is the task text as it is
-   now (the human edits the description/Acceptance to unblock it). Append a
+4. Set the task to `Status: in-progress` in `BACKLOG.md` and read its
+   `## Task` section in `backlog/<ID>.md`. Below that section, add the
+   remaining sections of `backlog/_TEMPLATE.md` (*Triage* onwards). From here
+   on, write every stage's outcome into that file **as you go**, not at the
+   end. Never edit the `## Task` section.
+5. **Re-run of a previously blocked task:** if `backlog/<ID>.md` already has
+   a *Triage* section, don't overwrite it. Read its *Blocker* section and its
+   `## Task` section: the human's answer is the task text as it is now (the
+   human edits the description/Acceptance to unblock it). Append a
    `## Attempt <n>` heading and redo every stage below under it. If
    `backlog/<ID>.patch` exists, start from it (`git apply`) when it still fits
    the updated task, and delete the patch file in your commit once its work
@@ -60,8 +64,11 @@ Write a numbered, step-by-step plan into the artefact. Rules:
 
 - Do **only** what the task asks. No opportunistic refactors, renames,
   formatting sweeps, dependency bumps, or "while I'm here" fixes.
-- If you notice other worthwhile work, add it to `BACKLOG.md` as a new task
-  with `Status: proposed` (a human promotes it to `todo`). Do not do it.
+- If you notice other worthwhile work, propose it as a new task (a human
+  promotes it to `todo`). Do not do it. Use the next free ID: append its entry
+  to `BACKLOG.md` with `Status: proposed`, and create `backlog/<ID>.md` with
+  the heading, the `Backlog entry:` line and a `## Task` section holding the
+  description and Acceptance list (see `backlog/README.md`).
 - Name the files you expect to touch. If the plan grows far beyond what the
   task implies, treat that as "unclear" and go to **Blocked exit**.
 
@@ -139,9 +146,10 @@ and say why. Keep the diff minimal.
 - One task per invocation. Never start a second task.
 - Never mark a task `done` unless every DoD item passed in this session.
 - Never edit another task's status, except to add `proposed` tasks.
-- Don't edit a task's description or Acceptance text, including your own
-  task's. Only its `Status`/`Blocker` lines are yours to change. The loop
-  rejects any other removed line in `BACKLOG.md`.
+- Don't edit a task's description or Acceptance text (the `## Task` section
+  of `backlog/<ID>.md`), including your own task's, or its `BACKLOG.md` entry
+  other than the `Status`/`Blocker` lines. The loop rejects any change to an
+  existing `## Task` section and any other removed line in `BACKLOG.md`.
 - In the loop, Bash runs in a sandbox (network limited to Google/Maven/Gradle
   hosts; no writes to `.claude/`, `scripts/`, `.github/`, `private/`), and a
   hook blocks bulk `git add`, history-changing git commands, `find -exec`

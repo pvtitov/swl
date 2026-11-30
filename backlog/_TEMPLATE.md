@@ -2,6 +2,9 @@
 
 Backlog entry: [BACKLOG.md](../BACKLOG.md)
 
+## Task
+<written by the human: description and Acceptance list. The agent never edits this section.>
+
 ## Triage
 - Clear: yes/no. <why>
 - Enough information: yes/no. <why>

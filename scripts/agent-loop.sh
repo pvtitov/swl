@@ -104,11 +104,13 @@ mkdir -p "$LOG_DIR"
 
 task_field() {  # task_field <ID> <Field>  -> value of "- Field: value" inside that task's block
   awk -v id="$1" -v f="$2" '
-    $0 ~ "^### " id ":" { in_task = 1; next }
+    $0 ~ "^### \\[" id "\\]" { in_task = 1; next }
     in_task && /^### / { exit }
     in_task && index($0, "- " f ": ") == 1 { print substr($0, length(f) + 5); exit }
   ' BACKLOG.md
 }
+
+task_section() { awk '/^## Task$/ { in_task = 1; next } in_task && /^## / { exit } in_task'; }
 
 other_refs() { git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/$branch " || true; }
 
@@ -178,6 +180,12 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   # Rewriting a task's text (e.g. relaxing its Acceptance list) shows up as a removed line.
   bad_removals="$(git diff "$base"..HEAD -- BACKLOG.md | grep -E '^-[^-]' | grep -vE '^-- (Status|Blocker): ' || true)"
   [[ -z "$bad_removals" ]] || die "agent changed task text in BACKLOG.md (not just Status/Blocker):"$'\n'"$bad_removals"
+  # Task text lives in the "## Task" section of backlog/<ID>.md; the agent writes
+  # the rest of those files, so compare just that section for every existing file.
+  while IFS= read -r f; do
+    [[ "$(git show "$base:$f" | task_section)" == "$(git show "HEAD:$f" 2>/dev/null | task_section)" ]] \
+      || die "agent changed or removed the '## Task' section of $f"
+  done < <(git diff --name-only --no-renames --diff-filter=MD "$base"..HEAD -- 'backlog/*.md')
   bad_new_status="$(git diff "$base"..HEAD -- BACKLOG.md | grep -E '^\+- Status: ' | grep -vE "^\+- Status: (in-progress|$expected|proposed)$" || true)"
   [[ -z "$bad_new_status" ]] || die "unexpected Status lines added to BACKLOG.md:"$'\n'"$bad_new_status"
 
