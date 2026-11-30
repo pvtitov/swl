@@ -65,7 +65,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Depends on: -
 
 ### [T-015](backlog/T-015.md): Upload wish edits to Google Drive
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: -
 

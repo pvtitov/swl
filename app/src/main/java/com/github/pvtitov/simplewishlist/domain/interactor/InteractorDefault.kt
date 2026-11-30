@@ -6,6 +6,8 @@ import com.github.pvtitov.simplewishlist.domain.model.User
 import com.github.pvtitov.simplewishlist.domain.model.Wish
 import com.github.pvtitov.simplewishlist.domain.repository.RemoteRepository
 import com.github.pvtitov.simplewishlist.utils.DI
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class InteractorDefault(
     private val remoteRepository: RemoteRepository,
@@ -13,6 +15,8 @@ class InteractorDefault(
 ) : Interactor {
 
     private val logger = DI.logger
+
+    private val myWishListMutex = Mutex()
 
     override suspend fun login(): Status<User> {
         logger.debug(TAG, "login()")
@@ -55,17 +59,7 @@ class InteractorDefault(
 
     override suspend fun addWish(wish: Wish): Status<Unit> {
         logger.debug(TAG, "addWish(), wish = $wish")
-        val wishListStatus = getMyWishList()
-        val wishList = when (wishListStatus) {
-            is Status.Success -> wishListStatus.result
-            is Status.Failure -> return Status.Failure(wishListStatus.error)
-        }
-        val modifiedWishList = wishList + wish
-        val updateWishListStatus = localRepository.saveMyWishList(modifiedWishList)
-        return when (updateWishListStatus) {
-            is Status.Success -> Status.Success(Unit)
-            is Status.Failure -> Status.Failure(updateWishListStatus.error)
-        }
+        return changeMyWishList { wishList -> wishList + wish }
     }
 
     override suspend fun editWish(
@@ -76,48 +70,57 @@ class InteractorDefault(
             TAG,
             "editWish(), original wish = $originalWish, modified wish = $modifiedWish"
         )
-        val wishListStatus = getMyWishList()
-        val wishList = when (wishListStatus) {
-            is Status.Success -> wishListStatus.result
-            is Status.Failure -> return Status.Failure(wishListStatus.error)
-        }
-        val index = wishList.indexOf(originalWish)
-        if (index == -1) return Status.Failure(IllegalStateException("element not found"))
-        val modifiedWishList = wishList
-            .toMutableList()
-            .apply {
-                removeAt(index)
-                add(index, modifiedWish)
+        return changeMyWishList { wishList ->
+            val index = wishList.indexOf(originalWish)
+            if (index == -1) {
+                null
+            } else {
+                wishList.toMutableList().apply { set(index, modifiedWish) }.toList()
             }
-            .toList()
-        val updateWishListStatus = localRepository.saveMyWishList(modifiedWishList)
-        return when (updateWishListStatus) {
-            is Status.Success -> Status.Success(Unit)
-            is Status.Failure -> Status.Failure(updateWishListStatus.error)
         }
     }
 
     override suspend fun deleteWish(wish: Wish): Status<Unit> {
         logger.debug(TAG, "deleteWish(), wish = $wish")
-        val wishListStatus = getMyWishList()
-        val wishList = when (wishListStatus) {
-            is Status.Success -> wishListStatus.result
-            is Status.Failure -> return Status.Failure(wishListStatus.error)
-        }
-        val index = wishList.indexOf(wish)
-        if (index == -1) return Status.Failure(IllegalStateException("element not found"))
-        val modifiedWishList = wishList
-            .toMutableList()
-            .apply {
-                removeAt(index)
+        return changeMyWishList { wishList ->
+            val index = wishList.indexOf(wish)
+            if (index == -1) {
+                null
+            } else {
+                wishList.toMutableList().apply { removeAt(index) }.toList()
             }
-            .toList()
-        val updateWishListStatus = localRepository.saveMyWishList(modifiedWishList)
-        return when (updateWishListStatus) {
-            is Status.Success -> Status.Success(Unit)
-            is Status.Failure -> Status.Failure(updateWishListStatus.error)
         }
     }
+
+    /**
+     * Applies [change] (which returns `null` when the wish to change isn't in the list), saves the
+     * result locally and uploads it to Drive. A failed upload keeps the local change and returns
+     * the upload's [Status.Failure].
+     */
+    private suspend fun changeMyWishList(change: (List<Wish>) -> List<Wish>?): Status<Unit> =
+        // Held from reading the list to the end of its upload: two changes can't then compute
+        // from the same old list, and their uploads can't overlap or land on Drive out of order.
+        myWishListMutex.withLock {
+            val wishList = when (val status = getMyWishList()) {
+                is Status.Success -> status.result
+                is Status.Failure -> return@withLock Status.Failure(status.error)
+            }
+            val modifiedWishList = change(wishList)
+                ?: return@withLock Status.Failure(IllegalStateException("element not found"))
+            val saveStatus = localRepository.saveMyWishList(modifiedWishList)
+            if (saveStatus is Status.Failure) {
+                return@withLock Status.Failure(saveStatus.error)
+            }
+            // Always the full list, so a successful upload also carries earlier changes whose
+            // own upload failed.
+            when (val uploadStatus = remoteRepository.upload(modifiedWishList)) {
+                is Status.Success -> Status.Success(Unit)
+                is Status.Failure -> {
+                    logger.debug(TAG, "upload failed, local change kept", uploadStatus.error)
+                    Status.Failure(uploadStatus.error)
+                }
+            }
+        }
 
     override suspend fun getMyFriendList(): Status<List<User>> {
         logger.debug(TAG, "getMyFriendList()")
