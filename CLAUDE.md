@@ -25,7 +25,7 @@ No ktlint/detekt/editorconfig. CI (`.github/workflows/ci.yml`) runs the gate `./
 
 ### Required `local.properties` keys
 
-`app/build.gradle` turns two `local.properties` values into `BuildConfig` fields: `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_API_KEY`. They are interpolated **raw** into `buildConfigField "String", ...`, so each value must include its own double quotes (`GOOGLE_WEB_CLIENT_ID="123-abc.apps.googleusercontent.com"`). If a key is missing, the field silently becomes `null`. `*.properties` is gitignored.
+`app/build.gradle` turns two `local.properties` values into `BuildConfig` fields: `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_API_KEY`. They are interpolated **raw** into `buildConfigField "String", ...`, so each value must include its own double quotes (`GOOGLE_WEB_CLIENT_ID="123-abc.apps.googleusercontent.com"`). If a key is missing or blank, Gradle configuration fails with a message naming the key. `*.properties` is gitignored.
 
 ### `noserver` dependency
 

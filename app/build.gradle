@@ -12,6 +12,19 @@ if (localPropertiesFile.exists()) {
     localPropertiesFile.withInputStream { localProperties.load(it) }
 }
 
+// A missing key would otherwise become a `null` BuildConfig field that only crashes at app
+// launch, so fail configuration instead.
+def requireLocalProperty = { String key ->
+    def value = localProperties.getProperty(key)
+    if (value == null || value.trim().isEmpty()) {
+        throw new GradleException(
+                "$key is missing from ${localPropertiesFile.path}. Add it with the value in its " +
+                "own double quotes, e.g. $key=\"value\" (it is pasted raw into a BuildConfig " +
+                "String field).")
+    }
+    value
+}
+
 android {
     namespace = 'com.github.pvtitov.simplewishlist'
     compileSdk = 36
@@ -26,8 +39,8 @@ android {
         // Each app registers its own Google Cloud OAuth web client ID and passes it to
         // NoServer.configure() at runtime — noserver can't bake one in itself since an OAuth
         // client ID is tied to a specific app's package name and signing certificate.
-        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID", "${localProperties.getProperty('GOOGLE_WEB_CLIENT_ID')}"
-        buildConfigField "String", "GOOGLE_API_KEY", "${localProperties.getProperty('GOOGLE_API_KEY')}"
+        buildConfigField "String", "GOOGLE_WEB_CLIENT_ID", requireLocalProperty('GOOGLE_WEB_CLIENT_ID')
+        buildConfigField "String", "GOOGLE_API_KEY", requireLocalProperty('GOOGLE_API_KEY')
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
