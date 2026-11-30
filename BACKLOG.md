@@ -35,7 +35,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Depends on: T-004
 
 ### [T-007](backlog/T-007.md): Make adding a friend work
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: -
 

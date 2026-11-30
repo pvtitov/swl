@@ -9,6 +9,7 @@ import com.github.pvtitov.simplewishlist.data.model.WishListDto
 import com.github.pvtitov.simplewishlist.data.repository.LocalRepository
 import com.github.pvtitov.simplewishlist.data.repository.RemoteRepositoryDefault
 import com.github.pvtitov.simplewishlist.domain.interactor.InteractorDefault
+import com.github.pvtitov.simplewishlist.ui.model.Friend
 import com.github.pvtitov.simplewishlist.ui.model.Wish
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -254,6 +255,24 @@ class AwlViewModelTests {
 
     // endregion
 
+    // region Friends
+
+    @Test
+    fun `F1 GIVEN no friends WHEN saveFriend THEN friend listed with share token as login`() = runTest {
+        prepareViewModel()
+
+        viewModel.saveFriend("Bob", "bob-share-token")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Friend(name = "Bob", login = "bob-share-token", wishesCount = 0, imageLink = null)),
+            viewModel.friendListFlow.value
+        )
+        assertEquals(1, viewModel.wishListByFriendFlow.value.size)
+    }
+
+    // endregion
+
     // region Infrastructure
 
     private class InitData(
@@ -337,7 +356,7 @@ class AwlViewModelTests {
         }
 
         override suspend fun addFriend(user: UserDto) {
-            _friendList?.let { dto -> dto.copy(friendList = dto.friendList + user) }
+            _friendList = _friendList?.let { dto -> dto.copy(friendList = dto.friendList + user) }
                 ?: FriendListDto(listOf(user))
         }
 

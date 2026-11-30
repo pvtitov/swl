@@ -145,7 +145,15 @@ class AwlViewModel(
     fun saveFriend(name: String?, login: String) {
         logger.debug(TAG, "saveFriend(), name = $name, login = $login")
         viewModelScope.launch(defaultContext) {
-            interactor.addFriend(User(id = "", name = name ?: login))
+            // A friend's identity is their share token: User.id maps to UserDto.shareToken.
+            interactor.addFriend(User(id = login, name = name ?: login))
+            val friends = (interactor.getMyFriendList() as? Status.Success)?.result ?: return@launch
+            _friendListFlow.value = friends.map { user ->
+                Friend(name = user.name ?: user.id, login = user.id, wishesCount = 0, imageLink = null)
+            }
+            // Screen.Wishes(i) reads wishListByFriend[i]; keep it index-aligned until friends'
+            // wish lists are actually loaded (T-017).
+            _wishListByFriendFlow.value = friends.map { emptyList() }
         }
     }
 

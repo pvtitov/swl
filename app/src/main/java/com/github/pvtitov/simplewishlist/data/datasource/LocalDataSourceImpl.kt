@@ -33,7 +33,9 @@ class LocalDataSourceImpl : LocalDataSource {
     }
 
     override suspend fun addFriend(user: UserDto) {
-        friendList.getAndUpdate { dto -> dto?.copy(friendList = dto.friendList + user) }
+        friendList.getAndUpdate { dto ->
+            (dto ?: FriendListDto(emptyList())).let { it.copy(friendList = it.friendList + user) }
+        }
     }
 
     override suspend fun getFriendList(): FriendListDto? {

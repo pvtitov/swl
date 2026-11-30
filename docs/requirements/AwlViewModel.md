@@ -2,8 +2,8 @@
 
 These describe the **desired** behaviour of `ui/viewmodel/AwlViewModel`. Tests in `AwlViewModelTests` are written against this spec, and a test is allowed to fail until production code catches up. Each test name maps to a requirement ID.
 
-**Scope:** authentication and *my* wish list.
-**Out of scope for now:** friends (`saveFriend`, `friendListFlow`, `wishListByFriendFlow`), avatar (`avatarUrlFlow`) and error reporting. The ViewModel exposes no error state, so failures only show up as `isLoading = false` plus the state described below.
+**Scope:** authentication, *my* wish list, and adding a friend (F1).
+**Out of scope for now:** the rest of friends (loading friends and their wish lists, `wishListByFriendFlow` contents), avatar (`avatarUrlFlow`) and error reporting. The ViewModel exposes no error state, so failures only show up as `isLoading = false` plus the state described below.
 
 **"Loading cycle"** means `isLoadingFlow` becomes `true` synchronously when the action is called and is `false` once the action finishes, whether it succeeds or fails.
 
@@ -39,6 +39,12 @@ Applies to all three actions unless a row says otherwise.
 | W5 | Drive upload fails after a change | `myWishListFlow` **keeps** the local change (optimistic); loading cycle |
 | W6 | edit/delete a wish that isn't in the list | list unchanged; nothing uploaded; loading cycle |
 | W7 | two identical wishes; edit/delete one | exactly one is affected (the first occurrence); the other stays |
+
+## Friends
+
+| ID | Given / When | Then |
+|----|--------------|------|
+| F1 | logged in, no friends yet; `saveFriend(name, shareToken)` | `friendListFlow` contains the friend with `login` = the entered share token, **without** a manual reload; `wishListByFriendFlow` has one entry per friend (index-aligned) |
 
 ## Behaviour already decided, deliberately not tested
 
