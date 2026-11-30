@@ -49,6 +49,11 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Assignee: human
 - Depends on: -
 
+### [T-021](backlog/T-021.md): Make CI gate merges into master (branch protection)
+- Status: todo
+- Assignee: human
+- Depends on: -
+
 ### [T-009](backlog/T-009.md): Fail the build when the Google keys are missing
 - Status: todo
 - Assignee: agent
