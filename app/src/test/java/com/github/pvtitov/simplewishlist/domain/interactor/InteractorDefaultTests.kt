@@ -12,10 +12,14 @@ import com.github.pvtitov.simplewishlist.domain.model.Wish
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
@@ -25,6 +29,9 @@ class InteractorDefaultTests {
     private lateinit var interactor: InteractorDefault
     private lateinit var local: LocalDataSourceImpl
     private lateinit var remote: RemoteDataSourceFake
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun `WHEN add wish THEN remote holds the local list`() = runTest {
@@ -114,7 +121,10 @@ class InteractorDefaultTests {
         myWishListLocal: WishListDto? = null,
         myWishListRemote: WishListDto? = null,
     ) {
-        local = LocalDataSourceImpl()
+        local = LocalDataSourceImpl(
+            File(tempFolder.root, "local_cache.json"),
+            StandardTestDispatcher(testScheduler)
+        )
         myWishListLocal?.let { local.saveMyWishList(it) }
         remote = RemoteDataSourceFake(myWishListRemote)
         interactor = InteractorDefault(

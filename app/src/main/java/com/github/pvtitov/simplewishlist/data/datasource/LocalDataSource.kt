@@ -7,6 +7,8 @@ import com.github.pvtitov.simplewishlist.data.model.WishListDto
 interface LocalDataSource {
     suspend fun login(user: UserDto)
 
+    suspend fun getCurrentUser(): UserDto?
+
     suspend fun getMyWishList(): WishListDto?
 
     suspend fun getFriendsWishList(friendsShareToken: String): WishListDto?

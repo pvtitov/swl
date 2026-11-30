@@ -70,7 +70,7 @@ working notes are in `backlog/<ID>.md` (click the ID). How the backlog works:
 - Depends on: -
 
 ### [T-011](backlog/T-011.md): Survive process death without logging the user out
-- Status: todo
+- Status: done
 - Assignee: agent
 - Depends on: T-008, T-015
 

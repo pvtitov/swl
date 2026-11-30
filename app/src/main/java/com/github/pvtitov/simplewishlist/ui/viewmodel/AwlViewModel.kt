@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -57,6 +58,22 @@ class AwlViewModel(
             _profileFlow.value?.avatarUrl
         )
 
+    private val _isSessionRestoredFlow = MutableStateFlow(false)
+
+    /**
+     * Like [isAuthorizedFlow], but `null` until the session left by an earlier process has been
+     * restored, so the UI can wait before redirecting a restored back stack to Login.
+     */
+    val authorizationStateFlow: StateFlow<Boolean?> = combine(
+        _isSessionRestoredFlow,
+        _profileFlow
+    ) { isRestored, profile -> if (isRestored) profile != null else null }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            null
+        )
+
     private val _isLoadingFlow = MutableStateFlow(false)
     val isLoadingFlow = _isLoadingFlow.asStateFlow()
 
@@ -68,6 +85,31 @@ class AwlViewModel(
 
     private val _wishListByFriendFlow = MutableStateFlow<List<List<Wish>>>(emptyList())
     val wishListByFriendFlow = _wishListByFriendFlow.asStateFlow()
+
+    init {
+        restoreSession()
+    }
+
+    /**
+     * Signs the user in again from the local cache after process death, without Drive: the
+     * lists come from the local cache too. The Drive client itself is re-created on demand by
+     * the next Drive call.
+     */
+    private fun restoreSession() {
+        viewModelScope.launch(defaultContext) {
+            try {
+                val user = (interactor.getCurrentUser() as? Status.Success)?.result ?: return@launch
+                logger.debug(TAG, "restoring session")
+                // Lists first: screens restored with indices into them need them once authorized.
+                val myWishList = (interactor.getMyWishList() as? Status.Success)?.result
+                _myWishListFlow.value = myWishList?.map { it.toUiWish() } ?: emptyList()
+                (interactor.getMyFriendList() as? Status.Success)?.result?.let { showFriends(it) }
+                _profileFlow.value = Profile(avatarUrl = null)
+            } finally {
+                _isSessionRestoredFlow.value = true
+            }
+        }
+    }
 
     fun logout() {
         logger.debug(TAG, "logout()")
@@ -107,14 +149,7 @@ class AwlViewModel(
                 .collect {
                     val myWishList = (interactor.getMyWishList() as? Status.Success)?.result
 
-                    val wishList = myWishList?.map { w ->
-                        Wish(
-                            title = w.title,
-                            description = w.description,
-                            link = w.url,
-                            imageLink = w.imageUrl
-                        )
-                    } ?: emptyList()
+                    val wishList = myWishList?.map { it.toUiWish() } ?: emptyList()
                     _myWishListFlow.value = wishList
                     _isLoadingFlow.value = false
                 }
@@ -148,14 +183,25 @@ class AwlViewModel(
             // A friend's identity is their share token: User.id maps to UserDto.shareToken.
             interactor.addFriend(User(id = login, name = name ?: login))
             val friends = (interactor.getMyFriendList() as? Status.Success)?.result ?: return@launch
-            _friendListFlow.value = friends.map { user ->
-                Friend(name = user.name ?: user.id, login = user.id, wishesCount = 0, imageLink = null)
-            }
-            // Screen.Wishes(i) reads wishListByFriend[i]; keep it index-aligned until friends'
-            // wish lists are actually loaded (T-017).
-            _wishListByFriendFlow.value = friends.map { emptyList() }
+            showFriends(friends)
         }
     }
+
+    private fun showFriends(friends: List<User>) {
+        _friendListFlow.value = friends.map { user ->
+            Friend(name = user.name ?: user.id, login = user.id, wishesCount = 0, imageLink = null)
+        }
+        // Screen.Wishes(i) reads wishListByFriend[i]; keep it index-aligned until friends'
+        // wish lists are actually loaded (T-017).
+        _wishListByFriendFlow.value = friends.map { emptyList() }
+    }
+
+    private fun DomainWish.toUiWish() = Wish(
+        title = title,
+        description = description,
+        link = url,
+        imageLink = imageUrl
+    )
 
     fun editWish(original: Wish, modified: Wish) {
         logger.debug(TAG, "editWish(), original wish = $original, modified wish = $modified")

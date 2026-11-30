@@ -9,6 +9,9 @@ interface Interactor {
 
     suspend fun logout(): Status<Unit>
 
+    /** The user signed in by an earlier process, if any, from the local cache only. */
+    suspend fun getCurrentUser(): Status<User?>
+
     suspend fun getMyWishList(): Status<List<Wish>>
 
     suspend fun addWish(wish: Wish): Status<Unit>

@@ -25,6 +25,11 @@ class LocalRepository(
             .also { logger.debug(TAG, "onLogout() returns Status.Success($it)") }
     }
 
+    override suspend fun getCurrentUser(): Status<User?> = runCatchingCancellable {
+        dataSource.getCurrentUser()?.toDomain()
+            .also { logger.debug(TAG, "getCurrentUser() returns Status.Success(${it != null})") }
+    }
+
     override suspend fun getMyWishList(): Status<List<Wish>?> = runCatchingCancellable {
         dataSource.getMyWishList()?.wishList?.map { it.toDomain() }
             .also { logger.debug(TAG, "getMyWishList() returns Status.Success($it)") }

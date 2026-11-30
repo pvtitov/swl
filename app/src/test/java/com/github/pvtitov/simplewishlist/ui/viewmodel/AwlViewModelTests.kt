@@ -1,6 +1,7 @@
 package com.github.pvtitov.simplewishlist.ui.viewmodel
 
 import com.github.pvtitov.simplewishlist.data.datasource.LocalDataSource
+import com.github.pvtitov.simplewishlist.data.datasource.LocalDataSourceImpl
 import com.github.pvtitov.simplewishlist.data.datasource.RemoteDataSource
 import com.github.pvtitov.simplewishlist.data.model.FriendListDto
 import com.github.pvtitov.simplewishlist.data.model.UserDto
@@ -24,7 +25,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Ignore
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -38,6 +42,9 @@ class AwlViewModelTests {
 
     private lateinit var viewModel: AwlViewModel
     private lateinit var remote: RemoteDataSourceFake
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @After
     fun tearDown() {
@@ -99,6 +106,35 @@ class AwlViewModelTests {
             assertLoadingCycle { viewModel.loginWithGoogle() }
             assertLoadingCycle { viewModel.loadMyWishList() }
             assertEquals(wishes("b"), viewModel.myWishListFlow.value)
+        }
+
+    // endregion
+
+    // region Session after a restart
+
+    @Test
+    fun `S1 GIVEN signed in with local data WHEN process restarts THEN session and lists restored without remote calls`() =
+        runTest {
+            val storage = File(tempFolder.root, "local_cache.json")
+            prepareViewModel(InitData(myWishListRemote = dto(), localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            assertLoadingCycle { viewModel.addWish(wish("a")) }
+            viewModel.saveFriend("Bob", "bob-share-token")
+            advanceUntilIdle()
+
+            // Process death: new data source over the same file, new remote, interactor and ViewModel.
+            prepareViewModel(InitData(shouldLogin = false, localDataSource = LocalDataSourceImpl(storage, StandardTestDispatcher(testScheduler))))
+            advanceUntilIdle()
+
+            assertEquals(true, viewModel.authorizationStateFlow.value)
+            assertTrue(viewModel.isAuthorizedFlow.value)
+            assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+            assertEquals(
+                listOf(Friend(name = "Bob", login = "bob-share-token", wishesCount = 0, imageLink = null)),
+                viewModel.friendListFlow.value
+            )
+            assertLoadingCycle { viewModel.loadMyWishList() }
+            assertEquals(wishes("a"), viewModel.myWishListFlow.value)
+            assertEquals(0, remote.calls)
         }
 
     // endregion
@@ -283,6 +319,7 @@ class AwlViewModelTests {
         val logoutFails: Boolean = false,
         val downloadFails: Boolean = false,
         val uploadFails: Boolean = false,
+        val localDataSource: LocalDataSource? = null,
     )
 
     private suspend fun TestScope.prepareViewModel(initData: InitData = InitData()) {
@@ -293,13 +330,16 @@ class AwlViewModelTests {
         remote = RemoteDataSourceFake(initData)
         val interactor = InteractorDefault(
             remoteRepository = RemoteRepositoryDefault(remote),
-            localRepository = LocalRepository(LocalDataSourceFake(initData.myWishListLocal)),
+            localRepository = LocalRepository(
+                initData.localDataSource ?: LocalDataSourceFake(initData.myWishListLocal)
+            ),
         )
         viewModel = AwlViewModel(interactor, testDispatcher)
 
         // isAuthorizedFlow uses WhileSubscribed: without a collector (the UI, in production)
         // its value never updates, so keep one alive for the whole test.
         backgroundScope.launch { viewModel.isAuthorizedFlow.collect {} }
+        backgroundScope.launch { viewModel.authorizationStateFlow.collect {} }
 
         if (initData.shouldLogin) {
             viewModel.loginWithGoogle()
@@ -334,6 +374,10 @@ class AwlViewModelTests {
 
         override suspend fun login(user: UserDto) {
             this._user = user
+        }
+
+        override suspend fun getCurrentUser(): UserDto? {
+            return _user
         }
 
         override suspend fun getMyWishList(): WishListDto? {
@@ -379,17 +423,21 @@ class AwlViewModelTests {
         val uploads = mutableListOf<WishListDto>()
         var downloadMineCalls = 0
             private set
+        var calls = 0
+            private set
 
         private val _user = UserDto("Abc", "123")
         private val _wishLists: MutableMap<String, WishListDto?> = mutableMapOf()
 
         override suspend fun login(): UserDto {
+            calls++
             delay(2000L)
             if (initData.loginFails) error("login failed")
             return _user
         }
 
         override suspend fun downloadMineWishList(): WishListDto? {
+            calls++
             delay(2000L)
             downloadMineCalls++
             if (initData.downloadFails) error("download failed")
@@ -397,17 +445,20 @@ class AwlViewModelTests {
         }
 
         override suspend fun downloadFriendsWishList(friendsShareToken: String): WishListDto? {
+            calls++
             delay(2000L)
             return _wishLists[friendsShareToken]
         }
 
         override suspend fun uploadMineWishList(wishList: WishListDto) {
+            calls++
             delay(2000L)
             if (initData.uploadFails) error("upload failed")
             uploads += wishList
         }
 
         override suspend fun logout() {
+            calls++
             delay(2000L)
             if (initData.logoutFails) error("logout failed")
         }

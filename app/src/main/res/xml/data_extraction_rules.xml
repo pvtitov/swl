@@ -5,15 +5,15 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
+        <!-- The local cache (see utils/DI): restored elsewhere it would show the user signed in
+             without a Drive session, and it holds friends' share tokens. Drive backs up my list. -->
+        <exclude domain="file" path="local_cache.json"/>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
         -->
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="local_cache.json"/>
     </device-transfer>
-    -->
 </data-extraction-rules>

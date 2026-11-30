@@ -6,6 +6,9 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
+    <!-- The local cache (see utils/DI): restored elsewhere it would show the user signed in
+         without a Drive session, and it holds friends' share tokens. Drive backs up my list. -->
+    <exclude domain="file" path="local_cache.json"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

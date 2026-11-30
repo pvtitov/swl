@@ -9,6 +9,8 @@ interface LocalRepository {
 
     suspend fun onLogout(): Status<Unit>
 
+    suspend fun getCurrentUser(): Status<User?>
+
     suspend fun getMyWishList(): Status<List<Wish>?>
 
     suspend fun getWishList(user: User): Status<List<Wish>?>

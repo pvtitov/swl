@@ -69,16 +69,27 @@ fun NavigationComposable(
     var isSaveClicked by remember { mutableStateOf(false) }
 
     val avatarUrl by viewModel.avatarUrlFlow.collectAsStateWithLifecycle()
-    val isAuthorized by viewModel.isAuthorizedFlow.collectAsStateWithLifecycle()
+    // null while the session from an earlier process is being restored
+    val authorizationState by viewModel.authorizationStateFlow.collectAsStateWithLifecycle()
 
     val isLoading by viewModel.isLoadingFlow.collectAsStateWithLifecycle()
     val myWishList by viewModel.myWishListFlow.collectAsStateWithLifecycle()
     val friendList by viewModel.friendListFlow.collectAsStateWithLifecycle()
     val wishListByFriend by viewModel.wishListByFriendFlow.collectAsStateWithLifecycle()
 
-    LaunchedEffect(isAuthorized) {
+    LaunchedEffect(authorizationState) {
+        val isAuthorized = authorizationState ?: return@LaunchedEffect
         logger.debug(TAG, "isAuthorized = $isAuthorized on screen ${navigation.current}")
         navigation.onAuthorizationChanged(isAuthorized)
+    }
+
+    // Only once authorized: the restore fills the lists before it reports the user signed in.
+    LaunchedEffect(authorizationState, myWishList, wishListByFriend) {
+        if (authorizationState != true) return@LaunchedEffect
+        navigation.fallBackIfOutOfRange(
+            myWishCount = myWishList.size,
+            wishCountsByFriend = wishListByFriend.map { it.size }
+        )
     }
 
     AwlTheme {
@@ -235,9 +246,11 @@ fun NavigationComposable(
                                 }
                             )
 
+                            // Index screens render nothing while their index is out of range;
+                            // fallBackIfOutOfRange then replaces them with their parent tab.
                             is Screen.MyWish -> {
                                 val wishIndex = screen.wishIndex
-                                val wish = myWishList[wishIndex]
+                                val wish = myWishList.getOrNull(wishIndex) ?: return@NavEntry
                                 MyWishScreen(
                                     wish = wish,
                                     onTopBarTitle = updateTitle,
@@ -258,8 +271,8 @@ fun NavigationComposable(
 
                             is Screen.Wishes -> {
                                 val friendIndex = screen.friendIndex
-                                val friend = friendList[friendIndex]
-                                val wishList = wishListByFriend[friendIndex]
+                                val friend = friendList.getOrNull(friendIndex) ?: return@NavEntry
+                                val wishList = wishListByFriend.getOrNull(friendIndex) ?: return@NavEntry
                                 WishesScreen(
                                     friend = friend,
                                     wishes = wishList,
@@ -277,8 +290,8 @@ fun NavigationComposable(
                             is Screen.Wish -> {
                                 val friendIndex = screen.friendIndex
                                 val wishIndex = screen.wishIndex
-                                val wishList = wishListByFriend[friendIndex]
-                                val wish = wishList[wishIndex]
+                                val wish = wishListByFriend.getOrNull(friendIndex)
+                                    ?.getOrNull(wishIndex) ?: return@NavEntry
                                 WishScreen(
                                     wish = wish,
                                     onTopBarTitle = updateTitle

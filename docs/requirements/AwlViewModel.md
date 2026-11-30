@@ -2,7 +2,7 @@
 
 These describe the **desired** behaviour of `ui/viewmodel/AwlViewModel`. Tests in `AwlViewModelTests` are written against this spec, and a test is allowed to fail until production code catches up. Each test name maps to a requirement ID.
 
-**Scope:** authentication, *my* wish list, and adding a friend (F1).
+**Scope:** authentication, restoring the session after a restart (S1), *my* wish list, and adding a friend (F1).
 **Out of scope for now:** the rest of friends (loading friends and their wish lists, `wishListByFriendFlow` contents), avatar (`avatarUrlFlow`) and error reporting. The ViewModel exposes no error state, so failures only show up as `isLoading = false` plus the state described below.
 
 **"Loading cycle"** means `isLoadingFlow` becomes `true` synchronously when the action is called and is `false` once the action finishes, whether it succeeds or fails.
@@ -16,6 +16,12 @@ These describe the **desired** behaviour of `ui/viewmodel/AwlViewModel`. Tests i
 | A3 | logged in; logout succeeds | `isAuthorized = false`; loading cycle |
 | A4 | logged in; remote logout fails | still logged out (`isAuthorized = false`); loading cycle |
 | A5 | logged in with a loaded list; logout | `myWishListFlow` is empty. After logging in again, loading shows the **remote** list, not the previous session's cache |
+
+## Session after a restart
+
+| ID | Given / When | Then |
+|----|--------------|------|
+| S1 | signed in with my wish list and a friend saved locally; the process dies; a new ViewModel starts over the same local storage | `isAuthorized = true` without calling login; `myWishListFlow` and `friendListFlow` show the saved data; the remote data source is **not** called at all |
 
 ## Load my wish list
 

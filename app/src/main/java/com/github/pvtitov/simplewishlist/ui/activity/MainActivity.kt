@@ -8,11 +8,10 @@ import com.github.pvtitov.simplewishlist.ui.composable.common.NavigationComposab
 import com.github.pvtitov.simplewishlist.utils.DI
 
 class MainActivity : ComponentActivity() {
-    init {
-        DI.init()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Needs a Context, so not in init {}. First, so it precedes anything restored or
+        // composed below that reaches DI.interactor.
+        DI.init(applicationContext)
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge()

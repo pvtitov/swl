@@ -137,4 +137,51 @@ class ScreenBackStackTests {
         val (_, onTab) = backStackOf(Screen.MyWishes, Screen.Friends)
         assertEquals(listOf<NavKey>(Screen.Friends), onTab.visibleEntries)
     }
+
+    @Test
+    fun `GIVEN restored MyWish past the end of my list WHEN fallBackIfOutOfRange THEN MyWishes`() {
+        val (entries, navigation) = backStackOf(Screen.MyWish(2))
+
+        navigation.fallBackIfOutOfRange(myWishCount = 2, wishCountsByFriend = emptyList())
+
+        assertEquals(listOf<NavKey>(Screen.MyWishes), entries)
+    }
+
+    @Test
+    fun `GIVEN restored Wishes past the end of the friend list WHEN fallBackIfOutOfRange THEN Friends`() {
+        val (entries, navigation) = backStackOf(Screen.MyWishes, Screen.Friends, Screen.Wishes(1))
+
+        navigation.fallBackIfOutOfRange(myWishCount = 0, wishCountsByFriend = listOf(3))
+
+        assertEquals(listOf<NavKey>(Screen.Friends), entries)
+    }
+
+    @Test
+    fun `GIVEN restored Wish out of range WHEN fallBackIfOutOfRange THEN Friends`() {
+        for (wish in listOf(Screen.Wish(0, 3), Screen.Wish(1, 0))) {
+            val (entries, navigation) = backStackOf(Screen.Friends, Screen.Wishes(wish.friendIndex), wish)
+
+            navigation.fallBackIfOutOfRange(myWishCount = 0, wishCountsByFriend = listOf(3))
+
+            assertEquals(listOf<NavKey>(Screen.Friends), entries, "restored $wish")
+        }
+    }
+
+    @Test
+    fun `GIVEN indices in range WHEN fallBackIfOutOfRange THEN back stack unchanged`() {
+        val stacks = listOf<List<Screen>>(
+            listOf(Screen.MyWishes, Screen.MyWish(1)),
+            listOf(Screen.Friends, Screen.Wishes(1)),
+            listOf(Screen.Friends, Screen.Wishes(1), Screen.Wish(1, 0)),
+            listOf(Screen.MyWishes),
+            listOf(Screen.Login),
+        )
+        for (stack in stacks) {
+            val (entries, navigation) = backStackOf(*stack.toTypedArray())
+
+            navigation.fallBackIfOutOfRange(myWishCount = 2, wishCountsByFriend = listOf(0, 1))
+
+            assertEquals<List<NavKey>>(stack, entries, "restored $stack")
+        }
+    }
 }

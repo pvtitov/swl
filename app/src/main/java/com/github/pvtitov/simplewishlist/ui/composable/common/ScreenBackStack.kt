@@ -60,6 +60,29 @@ class ScreenBackStack(private val entries: MutableList<NavKey>) {
         }
     }
 
+    /**
+     * A screen restored after process death carries an index into lists that may now be
+     * shorter. If the current screen's index points past them, show its parent tab instead.
+     */
+    fun fallBackIfOutOfRange(myWishCount: Int, wishCountsByFriend: List<Int>) {
+        val parentTab = when (val screen = current) {
+            is Screen.MyWish ->
+                Screen.MyWishes.takeUnless { screen.wishIndex in 0 until myWishCount }
+
+            is Screen.Wishes ->
+                Screen.Friends.takeUnless { screen.friendIndex in wishCountsByFriend.indices }
+
+            is Screen.Wish -> Screen.Friends.takeUnless {
+                val wishCount = wishCountsByFriend.getOrNull(screen.friendIndex) ?: 0
+                screen.wishIndex in 0 until wishCount
+            }
+
+            else -> null
+        } ?: return
+        entries.clear()
+        entries.add(parentTab)
+    }
+
     fun back() {
         if (entries.size > 1) entries.removeAt(entries.lastIndex)
     }

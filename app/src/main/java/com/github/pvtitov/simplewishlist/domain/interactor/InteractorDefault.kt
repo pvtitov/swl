@@ -42,6 +42,11 @@ class InteractorDefault(
         }
     }
 
+    override suspend fun getCurrentUser(): Status<User?> {
+        logger.debug(TAG, "getCurrentUser()")
+        return localRepository.getCurrentUser()
+    }
+
     override suspend fun getMyWishList(): Status<List<Wish>> {
         logger.debug(TAG, "getMyWishList()")
         val localStatus = localRepository.getMyWishList()
