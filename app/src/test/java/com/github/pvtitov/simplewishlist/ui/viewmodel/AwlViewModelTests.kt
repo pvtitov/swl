@@ -102,7 +102,7 @@ class AwlViewModelTests {
         assertEquals(wishes("a"), viewModel.myWishListFlow.value)
     }
 
-    @Ignore("Spec A5 not met yet; T-016 makes it pass")
+    @Ignore("Spec A5 not met yet; AWL-22 makes it pass")
     @Test
     fun `A5 GIVEN loaded list WHEN logout and login again THEN previous list cleared and remote list shown`() =
         runTest {
@@ -213,7 +213,7 @@ class AwlViewModelTests {
         assertEquals(emptyList(), viewModel.myWishListFlow.value)
     }
 
-    @Ignore("Spec L4 not met yet; T-016 makes it pass")
+    @Ignore("Spec L4 not met yet; AWL-22 makes it pass")
     @Test
     fun `L4 GIVEN logged out WHEN load THEN nothing happens`() = runTest {
         prepareViewModel(InitData(shouldLogin = false, myWishListRemote = dto("a")))
@@ -231,7 +231,7 @@ class AwlViewModelTests {
 
     // region Change my wish list
 
-    @Ignore("Spec W1 not met yet; T-016 makes it pass")
+    @Ignore("Spec W1 not met yet; AWL-22 makes it pass")
     @Test
     fun `W1 GIVEN cached list WHEN add wish THEN list updated and uploaded`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a")))
@@ -242,7 +242,7 @@ class AwlViewModelTests {
         assertEquals(dto("a", "b"), remote.uploads.lastOrNull())
     }
 
-    @Ignore("Spec W2 not met yet; T-016 makes it pass")
+    @Ignore("Spec W2 not met yet; AWL-22 makes it pass")
     @Test
     fun `W2 GIVEN no local and one remote my wish WHEN add wish THEN remote list plus wish shown and uploaded`() =
         runTest {
@@ -254,7 +254,7 @@ class AwlViewModelTests {
             assertEquals(dto("wish", "wish_2"), remote.uploads.lastOrNull())
         }
 
-    @Ignore("Spec W3 not met yet; T-016 makes it pass")
+    @Ignore("Spec W3 not met yet; AWL-22 makes it pass")
     @Test
     fun `W3 GIVEN cached list WHEN edit wish THEN replaced in place and uploaded`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a", "b", "c")))
@@ -265,7 +265,7 @@ class AwlViewModelTests {
         assertEquals(dto("a", "x", "c"), remote.uploads.lastOrNull())
     }
 
-    @Ignore("Spec W4 not met yet; T-016 makes it pass")
+    @Ignore("Spec W4 not met yet; AWL-22 makes it pass")
     @Test
     fun `W4 GIVEN cached list WHEN delete wish THEN removed and uploaded`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a", "b")))
@@ -276,7 +276,7 @@ class AwlViewModelTests {
         assertEquals(dto("b"), remote.uploads.lastOrNull())
     }
 
-    @Ignore("Spec W5 not met yet; T-016 makes it pass")
+    @Ignore("Spec W5 not met yet; AWL-22 makes it pass")
     @Test
     fun `W5 GIVEN upload fails WHEN add wish THEN local change kept`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a"), uploadFails = true))
@@ -286,7 +286,7 @@ class AwlViewModelTests {
         assertEquals(wishes("a", "b"), viewModel.myWishListFlow.value)
     }
 
-    @Ignore("Spec W6 not met yet; T-016 makes it pass")
+    @Ignore("Spec W6 not met yet; AWL-22 makes it pass")
     @Test
     fun `W6 GIVEN wish not in list WHEN edit THEN nothing changes and nothing uploaded`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a")))
@@ -298,7 +298,7 @@ class AwlViewModelTests {
         assertEquals(emptyList(), remote.uploads)
     }
 
-    @Ignore("Spec W6 not met yet; T-016 makes it pass")
+    @Ignore("Spec W6 not met yet; AWL-22 makes it pass")
     @Test
     fun `W6 GIVEN wish not in list WHEN delete THEN nothing changes and nothing uploaded`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a")))
@@ -310,7 +310,7 @@ class AwlViewModelTests {
         assertEquals(emptyList(), remote.uploads)
     }
 
-    @Ignore("Spec W7 not met yet; T-016 makes it pass")
+    @Ignore("Spec W7 not met yet; AWL-22 makes it pass")
     @Test
     fun `W7 GIVEN two identical wishes WHEN delete one THEN the other stays`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a", "a")))
@@ -321,7 +321,7 @@ class AwlViewModelTests {
         assertEquals(wishes("a"), viewModel.myWishListFlow.value)
     }
 
-    @Ignore("Spec W7 not met yet; T-016 makes it pass")
+    @Ignore("Spec W7 not met yet; AWL-22 makes it pass")
     @Test
     fun `W7 GIVEN two identical wishes WHEN edit one THEN only first occurrence changed`() = runTest {
         prepareViewModel(InitData(myWishListLocal = dto("a", "a")))

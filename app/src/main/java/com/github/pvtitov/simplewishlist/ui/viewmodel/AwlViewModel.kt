@@ -198,7 +198,7 @@ class AwlViewModel(
             Friend(name = user.name ?: user.id, login = user.id, wishesCount = 0, imageLink = null)
         }
         // Screen.Wishes(i) reads wishListByFriend[i]; keep it index-aligned until friends'
-        // wish lists are actually loaded (T-017).
+        // wish lists are actually loaded (AWL-23).
         _wishListByFriendFlow.value = friends.map { emptyList() }
     }
 
