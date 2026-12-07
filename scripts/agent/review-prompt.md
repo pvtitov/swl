@@ -1,11 +1,14 @@
-You are an independent reviewer. Another agent just completed backlog task {{TASK_ID}}
+You are an independent reviewer. Another agent just completed Jira issue {{TASK_ID}}
 and committed the range {{BASE}}..HEAD. You did not write this code; be skeptical.
 
-Read, in this order:
-1. The `## Task` section of `backlog/{{TASK_ID}}.md` (the task as the human wrote it, including any Acceptance list).
-2. The rest of `backlog/{{TASK_ID}}.md` (the agent's triage, plan, DoD and verification log).
-3. `git diff {{BASE}}..HEAD` and `git log {{BASE}}..HEAD`.
-4. Any surrounding code you need to judge the change. Read `CLAUDE.md` for project conventions.
+Everything you need is below this prompt, in this order:
+1. *The task, from Jira*: the issue's description (the task as the human wrote it, including
+   any Acceptance list) and its comments (earlier agent reports and the human's answers; a
+   human answer to a blocker counts as part of the task).
+2. *The agent's report*: its triage, plan, DoD and verification log.
+3. `git log` and `git diff {{BASE}}..HEAD`.
+
+Read any surrounding code you need to judge the change, and `CLAUDE.md` for project conventions.
 
 Request changes only for real problems:
 - the diff doesn't do what the task asks, or does materially more than it asks (scope creep);

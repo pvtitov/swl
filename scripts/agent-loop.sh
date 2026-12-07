@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Autonomous backlog loop: each iteration starts a FRESH headless Claude Code
-# session that processes exactly one BACKLOG.md task, following the
-# .claude/skills/backlog-task protocol, and returns a typed result
+# Autonomous backlog loop over the Jira project (AWL). Each iteration picks the
+# next ready issue, hands it to a FRESH headless Claude Code session that
+# follows .claude/skills/backlog-task, and gets back a typed result
 # (scripts/agent/result-schema.json).
 #
+# Only this script talks to Jira, through the REST API with your API token. The
+# agent has no Jira access at all (no MCP servers, no network route): it reads
+# the issue from a task directory the script writes, and writes its report
+# there. So the agent can't change task text, statuses or other issues.
+#
 # The agent's word isn't trusted: after every iteration this script checks the
-# result against git and BACKLOG.md, re-runs the gate itself, and (for DONE)
-# has a second, read-only session review the diff. Any mismatch stops the loop.
+# result against git, re-runs the gate itself, and (for DONE) has a second,
+# read-only session review the diff. Only then does it post the report to the
+# issue and move it. Any mismatch stops the loop and leaves the issue In Progress.
 #
 # Every Gradle run the script makes itself (the gate) runs under Anthropic's
 # sandbox runtime, srt, with the same limits as the agent: it executes build
@@ -14,8 +20,23 @@
 #   npm install -g @anthropic-ai/sandbox-runtime@0.0.83
 #
 # Usage:  scripts/agent-loop.sh [max_iterations]   (default 5)
+#         scripts/agent-loop.sh next               (print the next ready issue; checks Jira access)
 #         scripts/agent-loop.sh settings           (print the generated agent and gate settings)
 # Graceful stop: touch .agent-stop   (checked between iterations)
+#
+# Jira credentials: ~/.config/awl-agent/jira.env (mode 600), lines KEY=value:
+#   JIRA_EMAIL=<your Atlassian account email>
+#   JIRA_API_TOKEN=<token from id.atlassian.com/manage-profile/security/api-tokens>
+#   JIRA_SITE=pvtitov.atlassian.net   (optional, this is the default)
+#   JIRA_PROJECT=AWL                  (optional, this is the default)
+# The file is read, never sourced, and the sandbox denies the agent reads of it.
+#
+# Issue conventions (see CLAUDE.md, "Autonomous backlog loop"):
+#   label agent | human     who works the issue; the loop only takes `agent`
+#   label proposed          waits for human approval (remove the label to approve)
+#   label blocked           the agent stopped with questions (answer in a comment, remove the label)
+#   "is blocked by" links   dependencies; every blocker must be in a Done status
+#   board rank              order; the loop takes the highest-ranked ready issue
 #
 # Env:
 #   AGENT_MAX_TURNS         max agent turns per task (default 150)
@@ -26,6 +47,7 @@
 #   AGENT_MODEL             optional model override for the task session
 #   AGENT_GRADLE_USER_HOME  Gradle home for agent builds (default ~/.gradle-agent)
 #   AGENT_ALLOW_MAIN=1      allow running on main/master (default: refuse)
+#   AGENT_JIRA_CONFIG       credentials file (default ~/.config/awl-agent/jira.env)
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -35,6 +57,7 @@ MAX_TURNS="${AGENT_MAX_TURNS:-150}"
 TASK_TIMEOUT="${AGENT_TASK_TIMEOUT:-60m}"
 BUDGET="${AGENT_BUDGET_USD:-15}"
 REVIEW_BUDGET="${AGENT_REVIEW_BUDGET_USD:-3}"
+JIRA_CONFIG="${AGENT_JIRA_CONFIG:-$HOME/.config/awl-agent/jira.env}"
 # A sandboxed `./gradlew` is only a client: it hands the build to a running
 # daemon over localhost, and the build runs wherever that daemon was started.
 # So agent builds get their own Gradle home (your Android Studio daemons live in
@@ -49,7 +72,7 @@ AGENT_DIR="$ROOT/scripts/agent"
 
 die() { echo "agent-loop: $*" >&2; exit 1; }
 
-for tool in claude jq git; do command -v "$tool" >/dev/null || die "$tool not found"; done
+for tool in claude jq git curl; do command -v "$tool" >/dev/null || die "$tool not found"; done
 command -v srt >/dev/null || die "srt not found (npm install -g @anthropic-ai/sandbox-runtime@0.0.83)"
 if command -v timeout >/dev/null; then TIMEOUT_CMD=(timeout "$TASK_TIMEOUT")
 elif command -v gtimeout >/dev/null; then TIMEOUT_CMD=(gtimeout "$TASK_TIMEOUT")
@@ -68,14 +91,14 @@ trap 'rm -rf "$SETTINGS_DIR" "$AGENT_TMP" "$GATE_TMP"' EXIT
 SETTINGS="$SETTINGS_DIR/settings.json"
 GATE_SETTINGS="$SETTINGS_DIR/gate-srt.json"
 
-# The sandbox allows reads everywhere unless denied. Credentials, your own Gradle
-# home, and the secrets of the other checkouts of this repo (a release keystore
-# in ../wishlist/private, say) have no business in an agent build. This
-# checkout's local.properties stays readable: the build reads it.
+# The sandbox allows reads everywhere unless denied. Credentials (the Jira token
+# included), your own Gradle home, and the secrets of the other checkouts of
+# this repo (a release keystore in ../wishlist/private, say) have no business in
+# an agent build. This checkout's local.properties stays readable: the build reads it.
 secret_paths() {
   printf '%s\n' "$HOME/.ssh" "$HOME/.gnupg" "$HOME/.aws" "$HOME/.config/gcloud" "$HOME/.config/gh" \
     "$HOME/.netrc" "$HOME/.git-credentials" "$HOME/.gradle" "$HOME/.claude" "$HOME/.claude.json" \
-    "$HOME/Library/Keychains" "$KOTLIN_DAEMON_DIR" "$ROOT/private"
+    "$HOME/Library/Keychains" "$KOTLIN_DAEMON_DIR" "$ROOT/private" "$(dirname "$JIRA_CONFIG")"
   git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt; do
     [[ "$wt" == "$ROOT" ]] || printf '%s\n' "$wt/private" "$wt/local.properties"
   done
@@ -112,7 +135,7 @@ jq -n \
       deny: ([
         "Edit(/\($root)/.claude/**)", "Edit(/\($root)/scripts/**)", "Edit(/\($root)/.github/**)",
         "Edit(/\($root)/private/**)", "Edit(/\($root)/local.properties)",
-        "WebSearch"
+        "WebSearch", "mcp__atlassian"
       ] + [$secrets[] | "Read(/\(.))", "Read(/\(.)/**)"])
     },
     sandbox: {
@@ -145,25 +168,132 @@ if [[ "${1:-}" == settings ]]; then
   jq -n --slurpfile agent "$SETTINGS" --slurpfile gate "$GATE_SETTINGS" '{agent: $agent[0], gate_srt: $gate[0]}'
   exit 0
 fi
-MAX_ITER="${1:-5}"
-[[ "$MAX_ITER" =~ ^[0-9]+$ ]] || die "usage: scripts/agent-loop.sh [max_iterations] | settings"
 
-[[ -f BACKLOG.md ]] || die "BACKLOG.md not found"
+# ---------------------------------------------------------------- Jira access
+
+[[ -f "$JIRA_CONFIG" ]] || die "Jira credentials not found: $JIRA_CONFIG (see the header of this script)"
+# Read, not sourced, and kept in unexported variables, so the token never
+# reaches the environment of the agent or the gate.
+conf() { sed -n "s/^$1=//p" "$JIRA_CONFIG" | tail -n 1; }
+J_EMAIL="$(conf JIRA_EMAIL)"
+J_TOKEN="$(conf JIRA_API_TOKEN)"
+J_SITE="$(conf JIRA_SITE)"; J_SITE="${J_SITE:-pvtitov.atlassian.net}"
+J_PROJECT="$(conf JIRA_PROJECT)"; J_PROJECT="${J_PROJECT:-AWL}"
+[[ -n "$J_EMAIL" && -n "$J_TOKEN" ]] || die "JIRA_EMAIL and JIRA_API_TOKEN must be set in $JIRA_CONFIG"
+
+# The credentials go to curl through a config file descriptor, not argv, so
+# they don't show up in `ps`.
+jira() {  # jira METHOD PATH [extra curl args...]
+  local method="$1" path="$2"; shift 2
+  curl -sS --fail-with-body --max-time 120 -X "$method" \
+    -K <(printf 'user = "%s:%s"\n' "$J_EMAIL" "$J_TOKEN") \
+    -H 'Accept: application/json' "$@" "https://$J_SITE$path"
+}
+jira_json() { jira "$1" "$2" -H 'Content-Type: application/json' --data-binary @-; }
+
+# Status categories (new / indeterminate / done) are used instead of status
+# names, which are localized and editable per board.
+READY_JQL="project = $J_PROJECT AND labels = agent AND labels not in (proposed, blocked, human) AND statusCategory = 2 ORDER BY Rank ASC"
+
+next_task() {  # prints the key of the first ready issue whose "is blocked by" issues are all done
+  local q
+  q="$(jq -rn --arg s "$READY_JQL" '$s | @uri')"
+  jira GET "/rest/api/2/search/jql?jql=$q&fields=summary,issuelinks&maxResults=100" | jq -r '
+    [.issues[] | select([.fields.issuelinks[]? | select(.type.name == "Blocks" and .inwardIssue != null)
+                         | .inwardIssue.fields.status.statusCategory.key != "done"] | any | not)]
+    | first | if . then "\(.key)\t\(.fields.summary)" else empty end'
+}
+
+transition_to() {  # transition_to KEY new|indeterminate|done
+  local id
+  id="$(jira GET "/rest/api/2/issue/$1/transitions" \
+        | jq -r --arg c "$2" '[.transitions[] | select(.to.statusCategory.key == $c)] | first | .id // empty')" \
+    || die "can't read the transitions of $1"
+  [[ -n "$id" ]] || die "$1 has no transition to a status in category '$2'"
+  jq -n --arg id "$id" '{transition: {id: $id}}' | jira_json POST "/rest/api/2/issue/$1/transitions" >/dev/null \
+    || die "can't move $1 to '$2'"
+}
+
+add_label() { jq -n --arg l "$2" '{update: {labels: [{add: $l}]}}' | jira_json PUT "/rest/api/2/issue/$1" >/dev/null || die "can't label $1 '$2'"; }
+
+# Writes the issue (wiki markup, as Jira stores it) and its comments, oldest
+# first, to $TASK_DIR/task.md, and downloads attached patches from earlier
+# attempts to $TASK_DIR/previous/.
+fetch_task() {
+  local json name url
+  json="$(jira GET "/rest/api/2/issue/$1?fields=summary,description,comment,labels,attachment,issuetype")" \
+    || die "can't read $1"
+  ISSUE_TYPE="$(jq -r '.fields.issuetype.id' <<<"$json")"
+  TASK_SUMMARY="$(jq -r '.fields.summary' <<<"$json")"
+  jq -r '"# \(.key): \(.fields.summary)\n\nLabels: \(.fields.labels | join(", "))\n\n## Description\n\n\(.fields.description // "")\n\n## Comments (oldest first)\n"
+         + ([.fields.comment.comments[]? | "\n### \(.author.displayName), \(.created)\n\n\(.body)\n"] | join(""))' \
+    <<<"$json" > "$TASK_DIR/task.md"
+  mkdir -p "$TASK_DIR/previous"
+  jq -r '.fields.attachment[]? | select(.filename | test("^[A-Za-z0-9._-]+\\.patch$")) | "\(.filename)\t\(.content)"' <<<"$json" \
+    | while IFS=$'\t' read -r name url; do
+        [[ "$url" == "https://$J_SITE/"* ]] || die "unexpected attachment URL for $name: $url"
+        jira GET "${url#https://$J_SITE}" -L -o "$TASK_DIR/previous/$name" || die "can't download $name from $1"
+      done
+}
+
+attach_files() {  # attach_files KEY: everything the agent left in $TASK_DIR/attach/
+  local f n=0
+  for f in "$TASK_DIR"/attach/*; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    [[ "$(basename "$f")" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "agent-loop: not attaching $f (unsafe name)"; continue; }
+    (( $(wc -c <"$f") <= 10485760 )) || { echo "agent-loop: not attaching $f (over 10 MB)"; continue; }
+    (( ++n <= 20 )) || { echo "agent-loop: attached 20 files, skipping the rest"; break; }
+    jira POST "/rest/api/2/issue/$1/attachments" -H 'X-Atlassian-Token: no-check' -F "file=@$f" >/dev/null \
+      || die "can't attach $f to $1"
+  done
+}
+
+publish_report() {  # publish_report KEY HEADER: the agent's report as a comment, plus its attachments
+  local body report="$TASK_DIR/report.md"
+  mkdir -p "$TASK_DIR/attach"
+  if (( $(wc -c <"$report") > 30000 )); then  # Jira's comment limit is 32767 characters
+    cp "$report" "$TASK_DIR/attach/report-$stamp.md"
+    body="$2"$'\n\n'"The report is too long for a comment; it is attached as report-$stamp.md."
+  else
+    body="$2"$'\n\n'"$(cat "$report")"
+  fi
+  attach_files "$1"
+  jq -n --arg b "$body" '{body: $b}' | jira_json POST "/rest/api/2/issue/$1/comment" >/dev/null \
+    || die "can't comment on $1"
+}
+
+create_proposed() {  # create_proposed KEY: the agent's proposed follow-ups, as `proposed` issues
+  local i n new
+  n="$(jq -r '.structured_output.proposed_tasks // [] | length' <<<"$res")"
+  for ((i = 0; i < n && i < 5; i++)); do
+    new="$(jq -n --argjson t "$(jq -c ".structured_output.proposed_tasks[$i]" <<<"$res")" \
+             --arg p "$J_PROJECT" --arg type "$ISSUE_TYPE" --arg from "$1" \
+             '{fields: {project: {key: $p}, issuetype: {id: $type}, summary: ($t.summary | .[0:250]),
+                        description: "Proposed by the agent while working on \($from).\n\n\($t.description)",
+                        labels: ["agent", "proposed"]}}' \
+           | jira_json POST /rest/api/2/issue | jq -r .key)" || die "can't create proposed task $((i + 1)) from $1"
+    jq -n --arg a "$new" --arg b "$1" '{type: {name: "Relates"}, inwardIssue: {key: $a}, outwardIssue: {key: $b}}' \
+      | jira_json POST /rest/api/2/issueLink >/dev/null || die "can't link $new to $1"
+    echo "agent-loop: proposed $new: $(jq -r ".structured_output.proposed_tasks[$i].summary" <<<"$res")"
+  done
+}
+
+if [[ "${1:-}" == next ]]; then
+  next="$(next_task)" || die "Jira search failed (check $JIRA_CONFIG)"
+  echo "${next:-no ready issue in $J_PROJECT}"
+  exit 0
+fi
+
+# ------------------------------------------------------------------ the loop
+
+MAX_ITER="${1:-5}"
+[[ "$MAX_ITER" =~ ^[0-9]+$ ]] || die "usage: scripts/agent-loop.sh [max_iterations] | next | settings"
+
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [[ "$branch" =~ ^(main|master|HEAD)$ && "${AGENT_ALLOW_MAIN:-0}" != 1 ]]; then
   die "refusing to run on '$branch'. Create a work branch first (git checkout -b agent/backlog), or set AGENT_ALLOW_MAIN=1"
 fi
 mkdir -p "$LOG_DIR"
-
-task_field() {  # task_field <ID> <Field>  -> value of "- Field: value" inside that task's block
-  awk -v id="$1" -v f="$2" '
-    $0 ~ "^### \\[" id "\\]" { in_task = 1; next }
-    in_task && /^### / { exit }
-    in_task && index($0, "- " f ": ") == 1 { print substr($0, length(f) + 5); exit }
-  ' BACKLOG.md
-}
-
-task_section() { awk '/^## Task$/ { in_task = 1; next } in_task && /^## / { exit } in_task'; }
 
 other_refs() { git for-each-ref --format='%(refname) %(objectname)' | grep -v "^refs/heads/$branch " || true; }
 
@@ -205,16 +335,32 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   [[ -e .agent-stop ]] && { rm -f .agent-stop; echo "agent-loop: stop file found, exiting"; exit 0; }
   [[ -z "$(git status --porcelain)" ]] || die "working tree is dirty; resolve it before (re)starting the loop"
 
+  next="$(next_task)" || die "Jira search failed"
+  [[ -n "$next" ]] || { echo "agent-loop: no ready issue in $J_PROJECT"; exit 0; }
+  key="${next%%$'\t'*}"
+  [[ "$key" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "unexpected issue key '$key'"
+
   base="$(git rev-parse HEAD)"
   refs_before="$(other_refs)"
   stamp="$(date +%Y%m%d-%H%M%S)"
-  log="$LOG_DIR/$stamp-iter$i.jsonl"
-  echo "agent-loop: iteration $i/$MAX_ITER on '$branch' (follow: tail -f $log | jq -c 'select(.type==\"assistant\") | .message.content[]? | {type, name, text}')"
+  log="$LOG_DIR/$stamp-iter$i-$key.jsonl"
+  # Inside the agent's writable temp dir; emptied for every task.
+  TASK_DIR="$AGENT_TMP/task"
+  rm -rf "$TASK_DIR"; mkdir -p "$TASK_DIR/attach"
+  fetch_task "$key"
+  cp "$TASK_DIR/task.md" "$LOG_DIR/$stamp-iter$i-$key-task.md"
+  transition_to "$key" indeterminate
+  echo "agent-loop: iteration $i/$MAX_ITER on '$branch': $key $TASK_SUMMARY (follow: tail -f $log | jq -c 'select(.type==\"assistant\") | .message.content[]? | {type, name, text}')"
 
   kill_agent_daemons
   set +e
-  "${TIMEOUT_CMD[@]}" claude -p "/backlog-task" \
+  # --strict-mcp-config without --mcp-config: no MCP servers at all, so none of
+  # your connectors (Jira included) is reachable from the agent session.
+  env -u JIRA_API_TOKEN -u JIRA_EMAIL \
+    "${TIMEOUT_CMD[@]}" claude -p "/backlog-task $TASK_DIR" \
       --settings "$SETTINGS" \
+      --strict-mcp-config \
+      --add-dir "$TASK_DIR" \
       --permission-mode acceptEdits \
       --max-turns "$MAX_TURNS" \
       --max-budget-usd "$BUDGET" \
@@ -225,53 +371,44 @@ for ((i = 1; i <= MAX_ITER; i++)); do
   rc=$?
   set -e
   kill_agent_daemons
+  # Kept with the logs: $AGENT_TMP is deleted on exit, and a stopped loop
+  # leaves the report unpublished.
+  [[ -f "$TASK_DIR/report.md" ]] && cp "$TASK_DIR/report.md" "$LOG_DIR/$stamp-iter$i-$key-report.md"
 
   res="$(result_of "$log")"
   echo "agent-loop: exit=$rc subtype=$(jq -r '.subtype // "none"' <<<"$res") cost=\$$(jq -r '.total_cost_usd // 0' <<<"$res") turns=$(jq -r '.num_turns // 0' <<<"$res") session=$(jq -r '.session_id // "?"' <<<"$res")"
-  [[ $rc -eq 124 ]] && die "task timed out after $TASK_TIMEOUT. Inspect $log and git status"
+  [[ $rc -eq 124 ]] && die "task timed out after $TASK_TIMEOUT. Inspect $log and git status; $key stays In Progress"
   # Not `.is_error // true`: jq's `//` also replaces an explicit false.
-  [[ "$(jq -r '.is_error == false' <<<"$res")" == true ]] || die "session ended with an error (exit $rc). Inspect $log, $log.stderr and git status"
+  [[ "$(jq -r '.is_error == false' <<<"$res")" == true ]] || die "session ended with an error (exit $rc). Inspect $log, $log.stderr and git status; $key stays In Progress"
 
   status="$(jq -r '.structured_output.status // empty' <<<"$res")"
   id="$(jq -r '.structured_output.task_id // empty' <<<"$res")"
   echo "agent-loop: result: ${status:-<none>} ${id} - $(jq -r '.structured_output.summary // ""' <<<"$res")"
 
   [[ "$(other_refs)" == "$refs_before" ]] || die "refs other than '$branch' changed during the session; inspect 'git for-each-ref'"
-
   case "$status" in
-    NO_TASKS) echo "agent-loop: backlog has no ready tasks"; exit 0 ;;
     DONE | BLOCKED) ;;
-    *) die "iteration ended without a valid result (${status:-none}). Inspect $log and git status" ;;
+    *) die "iteration ended without a valid result (${status:-none}). Inspect $log and git status; $key stays In Progress" ;;
   esac
-
-  [[ "$id" =~ ^[A-Z]+-[0-9]+$ ]] || die "invalid task id '$id'"
-  [[ -z "$(git status --porcelain)" ]] || die "agent reported $status $id but left uncommitted changes"
-  [[ "$(git rev-parse HEAD)" != "$base" ]] || die "agent reported $status $id but made no commit"
-
-  expected="$(tr '[:upper:]' '[:lower:]' <<<"$status")"
-  actual="$(task_field "$id" Status)"
-  [[ "$actual" == "$expected" ]] || die "agent reported $status but BACKLOG.md says $id is '${actual:-missing}'"
-
-  # The agent may flip Status/Blocker lines and append proposed tasks, nothing else.
-  # Rewriting a task's text (e.g. relaxing its Acceptance list) shows up as a removed line.
-  bad_removals="$(git diff "$base"..HEAD -- BACKLOG.md | grep -E '^-[^-]' | grep -vE '^-- (Status|Blocker): ' || true)"
-  [[ -z "$bad_removals" ]] || die "agent changed task text in BACKLOG.md (not just Status/Blocker):"$'\n'"$bad_removals"
-  # Task text lives in the "## Task" section of backlog/<ID>.md; the agent writes
-  # the rest of those files, so compare just that section for every existing file.
-  while IFS= read -r f; do
-    [[ "$(git show "$base:$f" | task_section)" == "$(git show "HEAD:$f" 2>/dev/null | task_section)" ]] \
-      || die "agent changed or removed the '## Task' section of $f"
-  done < <(git diff --name-only --no-renames --diff-filter=MD "$base"..HEAD -- 'backlog/*.md')
-  bad_new_status="$(git diff "$base"..HEAD -- BACKLOG.md | grep -E '^\+- Status: ' | grep -vE "^\+- Status: (in-progress|$expected|proposed)$" || true)"
-  [[ -z "$bad_new_status" ]] || die "unexpected Status lines added to BACKLOG.md:"$'\n'"$bad_new_status"
+  [[ "$id" == "$key" ]] || die "agent reported '$id', but the task was $key"
+  [[ -s "$TASK_DIR/report.md" ]] || die "agent reported $status $key but wrote no report.md"
+  [[ -z "$(git status --porcelain)" ]] || die "agent reported $status $key but left uncommitted changes"
+  header="*Agent loop:* $status ($stamp, session $(jq -r '.session_id // "?"' <<<"$res"))"
 
   if [[ "$status" == BLOCKED ]]; then
-    stray="$(git diff --name-only "$base"..HEAD | grep -vE '^(BACKLOG\.md|backlog/)' || true)"
-    [[ -z "$stray" ]] || die "agent reported BLOCKED but committed code changes:"$'\n'"$stray"
-    echo "agent-loop: $id blocked, see backlog/$id.md"
+    # Work in progress goes to the issue as an attached patch, never into git.
+    [[ "$(git rev-parse HEAD)" == "$base" ]] || die "agent reported BLOCKED but committed; inspect git log $base..HEAD"
+    publish_report "$key" "$header"
+    create_proposed "$key"
+    add_label "$key" blocked
+    transition_to "$key" new
+    echo "agent-loop: $key blocked; its questions are in the last comment on the issue"
     continue
   fi
 
+  [[ "$(git rev-parse HEAD)" != "$base" ]] || die "agent reported DONE $key but made no commit"
+  bad_subjects="$(git log --format=%s "$base"..HEAD | grep -v "^$key: " || true)"
+  [[ -z "$bad_subjects" ]] || die "commit subjects must start with '$key: ':"$'\n'"$bad_subjects"
   deleted_tests="$(git diff --diff-filter=D --name-only "$base"..HEAD -- app/src/test app/src/androidTest)"
   [[ -z "$deleted_tests" ]] || die "agent deleted test files:"$'\n'"$deleted_tests"
   ignored="$(git diff "$base"..HEAD -- app/src/test app/src/androidTest | grep -E '^\+.*@(Ignore|Disabled)\b' || true)"
@@ -281,13 +418,16 @@ for ((i = 1; i <= MAX_ITER; i++)); do
 
   if [[ "${AGENT_REVIEW:-1}" != 0 ]]; then
     review_log="$LOG_DIR/$stamp-iter$i-review.json"
-    echo "agent-loop: reviewing $id ($base..HEAD)"
+    echo "agent-loop: reviewing $key ($base..HEAD)"
     {
-      sed -e "s/{{TASK_ID}}/$id/g" -e "s/{{BASE}}/$base/g" "$AGENT_DIR/review-prompt.md"
+      sed -e "s/{{TASK_ID}}/$key/g" -e "s/{{BASE}}/$base/g" "$AGENT_DIR/review-prompt.md"
+      printf '\n\n## The task, from Jira\n\n'; cat "$LOG_DIR/$stamp-iter$i-$key-task.md"
+      printf '\n\n## The agent'"'"'s report\n\n'; cat "$LOG_DIR/$stamp-iter$i-$key-report.md"
       printf '\n\n## git log %s..HEAD\n\n' "$base"; git log --stat "$base"..HEAD
       printf '\n\n## git diff %s..HEAD\n\n```diff\n' "$base"; git diff "$base"..HEAD; printf '```\n'
-    } | "${TIMEOUT_CMD[@]}" claude -p \
+    } | env -u JIRA_API_TOKEN -u JIRA_EMAIL "${TIMEOUT_CMD[@]}" claude -p \
           --tools "Read,Grep,Glob" \
+          --strict-mcp-config \
           --max-budget-usd "$REVIEW_BUDGET" \
           --output-format json \
           --json-schema "$(cat "$AGENT_DIR/review-schema.json")" \
@@ -295,10 +435,13 @@ for ((i = 1; i <= MAX_ITER; i++)); do
           >"$review_log" 2>"$review_log.stderr" || die "review session failed, see $review_log.stderr"
     verdict="$(jq -r '.structured_output.verdict // empty' "$review_log")"
     echo "agent-loop: review verdict: ${verdict:-<none>}"
-    [[ "$verdict" == APPROVE ]] || die "reviewer did not approve $id (commit kept). Findings:"$'\n'"$(jq -r '.structured_output.findings[]? | "- \(.file):\(.line // "?") \(.problem)"' "$review_log")"
+    [[ "$verdict" == APPROVE ]] || die "reviewer did not approve $key (commit kept, issue stays In Progress). Findings:"$'\n'"$(jq -r '.structured_output.findings[]? | "- \(.file):\(.line // "?") \(.problem)"' "$review_log")"
   fi
 
-  echo "agent-loop: $id done and verified"
+  publish_report "$key" "$header, commits $(git rev-parse --short "$base")..$(git rev-parse --short HEAD) on $branch"
+  create_proposed "$key"
+  transition_to "$key" done
+  echo "agent-loop: $key done and verified"
 done
 
 echo "agent-loop: reached max iterations ($MAX_ITER)"

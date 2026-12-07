@@ -1,10 +1,23 @@
 {
   "type": "object",
   "properties": {
-    "status": { "enum": ["DONE", "BLOCKED", "NO_TASKS", "ABORT"] },
-    "task_id": { "type": "string", "description": "e.g. T-002; empty for NO_TASKS/ABORT" },
-    "summary": { "type": "string", "description": "One or two sentences: what changed, or why blocked/aborted" }
+    "status": { "enum": ["DONE", "BLOCKED", "ABORT"] },
+    "task_id": { "type": "string", "description": "The Jira issue key from task.md, e.g. AWL-19" },
+    "summary": { "type": "string", "description": "One or two sentences: what changed, or why blocked/aborted" },
+    "proposed_tasks": {
+      "type": "array",
+      "description": "Follow-up work noticed but not done; the loop files each as a `proposed` Jira issue. Empty if none.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "summary": { "type": "string", "description": "Issue title" },
+          "description": { "type": "string", "description": "Jira wiki markup: the task and its Acceptance list" }
+        },
+        "required": ["summary", "description"],
+        "additionalProperties": false
+      }
+    }
   },
-  "required": ["status", "task_id", "summary"],
+  "required": ["status", "task_id", "summary", "proposed_tasks"],
   "additionalProperties": false
 }
