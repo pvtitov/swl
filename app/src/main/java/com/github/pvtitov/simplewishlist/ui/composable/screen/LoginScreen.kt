@@ -3,15 +3,15 @@ package com.github.pvtitov.simplewishlist.ui.composable.screen
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,13 +50,18 @@ fun LoginScreen(
     val imagePreviewCornerRadius = dimensionResource(id = R.dimen.corner_radius_m)
     val imagePreviewShape = remember { RoundedCornerShape(imagePreviewCornerRadius) }
 
-    Box(
+    // verticalScroll passes fillMaxSize's height on as a minimum, so the weighted spacers
+    // centre the content and push the terms to the bottom while everything fits; in a short
+    // landscape window the column grows past it and scrolls instead of overlapping.
+    Column(
         modifier = Modifier.fillMaxSize()
-            .padding(paddingM)
+            .verticalScroll(rememberScrollState())
+            .padding(paddingM),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Spacer(modifier = Modifier.weight(1f))
+
         Column(
-            modifier = Modifier.align(Alignment.Center),
-            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Image(
@@ -105,8 +110,10 @@ fun LoginScreen(
             }
         }
 
+        Spacer(modifier = Modifier.weight(1f))
+
         TermsAndPrivacyPolicy(
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.padding(top = paddingM)
         )
     }
 }

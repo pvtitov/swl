@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -16,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -41,10 +45,10 @@ fun MyWishScreen(
     isSaveClicked: Boolean,
     onSaveClickHandled: (Wish) -> Unit
 ) {
-    val (imageUrl, setImageUrl) = remember { mutableStateOf(wish?.imageLink) }
-    val (title, setTitle) = remember { mutableStateOf(wish?.title) }
-    val (description, setDescription) = remember { mutableStateOf(wish?.description) }
-    val (wishUrl, setWishUrl) = remember { mutableStateOf(wish?.link) }
+    val (imageUrl, setImageUrl) = rememberSaveable { mutableStateOf(wish?.imageLink) }
+    val (title, setTitle) = rememberSaveable { mutableStateOf(wish?.title) }
+    val (description, setDescription) = rememberSaveable { mutableStateOf(wish?.description) }
+    val (wishUrl, setWishUrl) = rememberSaveable { mutableStateOf(wish?.link) }
     val paddingM = dimensionResource(id = R.dimen.padding_m)
     val imagePreviewHeight = dimensionResource(id = R.dimen.wish_image_preview_height)
     val borderWidth = dimensionResource(id = R.dimen.border_width)
@@ -72,6 +76,8 @@ fun MyWishScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(paddingM),
         verticalArrangement = Arrangement.spacedBy(paddingM)
     ) {

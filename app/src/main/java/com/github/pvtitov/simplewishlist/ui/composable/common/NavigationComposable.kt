@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -194,7 +195,10 @@ fun NavigationComposable(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(contentPadding),
+                    .padding(contentPadding)
+                    // Screens add imePadding(); without this the system bar inset under the
+                    // keyboard would be counted twice.
+                    .consumeWindowInsets(contentPadding),
                 contentAlignment = Alignment.Center
             ) {
                 val updateTitle: (String) -> Unit = { setTopBarTitle(it) }

@@ -21,13 +21,20 @@ fun FriendsScreen(
     onTopBarTitle: (String) -> Unit
 ) {
     val paddingM = dimensionResource(R.dimen.padding_m)
+    val paddingXxl = dimensionResource(R.dimen.padding_xxl)
 
     val topBarTitle = stringResource(R.string.friends_title)
     onTopBarTitle(topBarTitle)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(paddingM),
+        // Room below the last item to scroll it out from under the FAB.
+        contentPadding = PaddingValues(
+            start = paddingM,
+            top = paddingM,
+            end = paddingM,
+            bottom = paddingXxl
+        ),
         verticalArrangement = Arrangement.spacedBy(paddingM),
         horizontalAlignment = Alignment.Start
     ) {
